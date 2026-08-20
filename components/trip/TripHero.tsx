@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Image, Platform, TouchableOpacity } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
@@ -29,6 +30,24 @@ const HERO_GLASS = 'rgba(13,21,32,0.85)';
 
 /** Degrees of padding around a lone stop, since one point has no extent to fit. */
 const SINGLE_STOP_SPAN = 2;
+
+/**
+ * Whether a Google Maps basemap can actually be drawn here.
+ *
+ * react-native-maps has no non-Google provider on Android, so the Maps SDK
+ * needs `android.config.googleMaps.apiKey` from app.json — Expo's config plugin
+ * strips the manifest's API_KEY entry outright when that field is missing.
+ * Expo Go is the exception: it lends the map its own key, which is why an
+ * unkeyed project looks fine in development and only fails once it is built.
+ *
+ * Mounting the map without a key takes the whole screen down rather than
+ * degrading, and a native failure is below anything an error boundary can
+ * catch, so the check has to happen before MapView is ever rendered.
+ */
+const canRenderMap =
+  Platform.OS !== 'android' ||
+  Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
+  !!Constants.expoConfig?.android?.config?.googleMaps?.apiKey;
 
 interface HeroCoordinate {
   latitude: number;
@@ -214,7 +233,7 @@ export function TripHero({
   // A photo hero with no photo has nothing to show, so it falls back to the map
   // rather than rendering an empty frame.
   const showPhoto = trip.heroMode === 'photo' && !!trip.coverPhotoUri;
-  const hasRoute = coordinates.length > 0;
+  const hasRoute = coordinates.length > 0 && canRenderMap;
 
   return (
     // Two stacked blocks rather than one wrapper: the collapsing header above

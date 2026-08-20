@@ -19,7 +19,8 @@
       "permissions": [
         "android.permission.MANAGE_EXTERNAL_STORAGE",
         "android.permission.RECORD_AUDIO"
-      ]
+      ],
+      "versionCode": 2
     },
     "plugins": [
       "expo-router",
