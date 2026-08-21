@@ -1118,7 +1118,7 @@ function buildGlobeHTML(
   }
 
   /**
-   * The point a fraction `f` of the way along the great circle from (lat1,
+   * The point a fraction f of the way along the great circle from (lat1,
    * lng1) to (lat2,lng2) — f=0 is the start, f=1 the end, f=0.5 the same
    * point arcMidpoint gives. This is the ground track a globe.gl arc actually
    * follows, so walking a marker along it at increasing f is what makes the
