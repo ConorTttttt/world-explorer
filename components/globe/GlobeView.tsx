@@ -779,7 +779,7 @@ function buildGlobeHTML(
       if (msg.type === 'REPLAY_TRIP') {
         if (!tripPlaces.length) return;
         if (view === 'flat') animateFlatTrip(800);
-        else animateTrip(tripPlaces, 800);
+        else animateTrip(tripPlaces, 2200);
       }
       if (msg.type === 'SCRUB_TO_STOP') {
         scrubTo(msg.stopIndex);
@@ -1209,9 +1209,8 @@ function buildGlobeHTML(
     var html = [];
 
     // Beat before a leg's travel starts: long enough to read as "arrived and
-    // looking at where we're headed from", short enough that a many-stop trip
-    // doesn't drag.
-    var FOCUS_MS = 350;
+    // looking at where we're headed from" before it sets off.
+    var FOCUS_MS = 700;
 
     // Everything drawn during the run reads as travelled — the animation is the
     // journey being made, not a forecast. The real past/future styling lands
@@ -1292,7 +1291,7 @@ function buildGlobeHTML(
       timeout(function() {
         animateLeg(arc, from, to, iconEntry, altitude, speedMs, function() {
           showStop(i);
-          timeout(function() { drawLeg(i + 1); }, 150);
+          timeout(function() { drawLeg(i + 1); }, 400);
         });
       }, FOCUS_MS);
     }
@@ -1891,7 +1890,7 @@ function buildGlobeHTML(
 
     if (msg.isFirstView) {
       clearLayers();
-      timeout(function() { animateTrip(tripPlaces, 800); }, 500);
+      timeout(function() { animateTrip(tripPlaces, 2200); }, 500);
     } else {
       renderRoute();
     }
