@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity, FlatList, ActivityIndicator,
+  StyleProp, ViewStyle,
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { Ionicons } from '@expo/vector-icons';
 import { CityEntry, Country } from '../../shared/types';
 import { getCitiesForCountry } from '../../shared/data/cities';
@@ -15,6 +17,38 @@ import { ColorTokens, radius, spacing } from '../../theme';
  * Shared building blocks for the "add" sheets, so the contact and trip forms
  * stay visually identical and the country picker exists in exactly one place.
  */
+
+/**
+ * Drop-in replacement for the plain ScrollView every form body used to sit in.
+ *
+ * Android has no built-in equivalent of iOS's automatic "scroll the focused
+ * TextInput above the keyboard" — a field low in a long form just stayed
+ * covered until the person scrolled it into view by hand. This measures the
+ * focused input and scrolls it clear whenever the keyboard opens, on both
+ * platforms, so every form gets the behaviour for free.
+ */
+export function FormScrollView({
+  style, contentContainerStyle, children,
+}: {
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  return (
+    <KeyboardAwareScrollView
+      style={style}
+      contentContainerStyle={contentContainerStyle}
+      keyboardShouldPersistTaps="handled"
+      enableOnAndroid
+      // A little clearance past the field itself, so it doesn't end up
+      // scrolled to sit flush against the keyboard's top edge.
+      extraScrollHeight={20}
+      keyboardOpeningTime={0}
+    >
+      {children}
+    </KeyboardAwareScrollView>
+  );
+}
 
 export function useFormStyles() {
   const { colors } = useTheme();

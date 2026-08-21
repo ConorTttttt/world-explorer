@@ -77,6 +77,12 @@ export function GorhomSheet({
       footerComponent={footerComponent}
       stackBehavior={stackBehavior}
       keyboardBlurBehavior={keyboardBlurBehavior}
+      // The library's own default (adjustPan) just shoves the whole screen up
+      // without resizing it, so a field lower in the sheet can still end up
+      // under the keyboard. Resizing lets the sheet's own ScrollView do the
+      // job it already knows how to do — scroll a focused field into the
+      // shorter space that's left.
+      android_keyboardInputMode="adjustResize"
       backdropComponent={renderBackdrop}
       backgroundStyle={styles.sheet}
       handleIndicatorStyle={styles.handle}

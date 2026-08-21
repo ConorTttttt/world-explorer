@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, Modal, Pressable, TouchableOpacity,
-  KeyboardAvoidingView, Platform, ScrollView,
+  KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { ColorTokens, fonts, radius, spacing } from '../../theme';
 import { GradientButton } from '../ui/GradientButton';
-import { Field, SheetHeader, useFormStyles } from './formControls';
+import { Field, FormScrollView, SheetHeader, useFormStyles } from './formControls';
 
 /**
  * Structural on purpose: both a PackingSubListItem and a TripPackingItem
@@ -65,10 +65,9 @@ export function PackingItemSheet({
         <SafeAreaView style={formStyles.sheet} edges={['bottom']}>
           <SheetHeader title={item ? 'Edit Item' : 'Add Item'} onClose={onClose} />
 
-          <ScrollView
+          <FormScrollView
             style={formStyles.body}
             contentContainerStyle={formStyles.bodyContent}
-            keyboardShouldPersistTaps="handled"
           >
             <Field
               label="Item"
@@ -127,7 +126,7 @@ export function PackingItemSheet({
                 </View>
               </View>
             )}
-          </ScrollView>
+          </FormScrollView>
 
           <View style={[formStyles.footer, styles.footerRow]}>
             <TouchableOpacity

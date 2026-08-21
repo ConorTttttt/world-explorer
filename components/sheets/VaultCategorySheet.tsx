@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, Modal, Pressable, TouchableOpacity,
-  KeyboardAvoidingView, Platform, ScrollView,
+  KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
@@ -9,7 +9,7 @@ import { VaultCategory } from '../../shared/types';
 import { ColorTokens, fonts, radius, spacing } from '../../theme';
 import { GradientButton } from '../ui/GradientButton';
 import { EmojiGrid, VAULT_EMOJIS } from './EmojiPickerSheet';
-import { Field, SheetHeader, useFormStyles } from './formControls';
+import { Field, FormScrollView, SheetHeader, useFormStyles } from './formControls';
 
 export interface VaultCategoryResult {
   label: string;
@@ -53,10 +53,9 @@ export function VaultCategorySheet({ category, onSave, onClose }: VaultCategoryS
         <SafeAreaView style={formStyles.sheet} edges={['bottom']}>
           <SheetHeader title={category ? 'Edit Category' : 'New Category'} onClose={onClose} />
 
-          <ScrollView
+          <FormScrollView
             style={formStyles.body}
             contentContainerStyle={formStyles.bodyContent}
-            keyboardShouldPersistTaps="handled"
           >
             <Field
               label="Name"
@@ -70,7 +69,7 @@ export function VaultCategorySheet({ category, onSave, onClose }: VaultCategoryS
             <View style={styles.gridWrap}>
               <EmojiGrid selected={emoji} onSelect={setEmoji} emojis={VAULT_EMOJIS} />
             </View>
-          </ScrollView>
+          </FormScrollView>
 
           <View style={[formStyles.footer, styles.footerRow]}>
             <TouchableOpacity

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView,
+  View, Text, StyleSheet, TouchableOpacity,
   Modal, KeyboardAvoidingView, Platform, Pressable, Image, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,7 +18,8 @@ import { ExpectedWeather } from '../ui/ExpectedWeather';
 import { GradientButton } from '../ui/GradientButton';
 import { PhotoGallery } from '../ui/PhotoGallery';
 import {
-  CityPicker, CountryField, CountryPicker, Field, SelectField, SheetHeader, useFormStyles,
+  CityPicker, CountryField, CountryPicker, Field, FormScrollView, SelectField, SheetHeader,
+  useFormStyles,
 } from './formControls';
 
 interface TripFormSheetProps {
@@ -339,10 +340,9 @@ function PlaceEditor({
     <>
       <SheetHeader title={isEditing ? 'Edit Stop' : 'Add Stop'} onClose={onCancel} />
 
-      <ScrollView
+      <FormScrollView
         style={formStyles.body}
         contentContainerStyle={formStyles.bodyContent}
-        keyboardShouldPersistTaps="handled"
       >
         <CountryField
           label="Country"
@@ -501,7 +501,7 @@ function PlaceEditor({
           formStyles={formStyles}
           colors={colors}
         />
-      </ScrollView>
+      </FormScrollView>
 
       <View style={formStyles.footer}>
         <GradientButton
@@ -700,10 +700,9 @@ export function TripFormSheet({ trip, people, cities, onSave, onClose }: TripFor
             <>
               <SheetHeader title={isEditing ? 'Edit Trip' : 'New Trip'} onClose={requestClose} />
 
-              <ScrollView
+              <FormScrollView
                 style={formStyles.body}
                 contentContainerStyle={formStyles.bodyContent}
-                keyboardShouldPersistTaps="handled"
               >
                 <Field
                   label="Trip name"
@@ -931,7 +930,7 @@ export function TripFormSheet({ trip, people, cities, onSave, onClose }: TripFor
                   placeholder="Highlights, plans, anything worth remembering..."
                   multiline
                 />
-              </ScrollView>
+              </FormScrollView>
 
               <View style={formStyles.footer}>
                 <GradientButton

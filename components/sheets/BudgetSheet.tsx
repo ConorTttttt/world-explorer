@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, Modal, Pressable, TouchableOpacity,
-  KeyboardAvoidingView, Platform, ScrollView, TextInput,
+  KeyboardAvoidingView, Platform, TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EXPENSE_CATEGORIES } from '../../hooks/useExpenses';
@@ -12,7 +12,7 @@ import { EXPENSE_CATEGORY_META, parseAmountInput } from '../../shared/utils/expe
 import { ColorTokens, fonts, radius, spacing } from '../../theme';
 import { CurrencyPicker } from '../ui/CurrencyPicker';
 import { GradientButton } from '../ui/GradientButton';
-import { SheetHeader, useFormStyles } from './formControls';
+import { FormScrollView, SheetHeader, useFormStyles } from './formControls';
 
 export interface BudgetResult {
   /** Null clears the budget — the banner goes back to the "set one" prompt. */
@@ -93,10 +93,9 @@ export function BudgetSheet({
         <SafeAreaView style={formStyles.sheet} edges={['bottom']}>
           <SheetHeader title="Trip Budget" onClose={onClose} />
 
-          <ScrollView
+          <FormScrollView
             style={formStyles.body}
             contentContainerStyle={formStyles.bodyContent}
-            keyboardShouldPersistTaps="handled"
           >
             {/* Sets the currency every total on this trip is reported in, not
                 just the budget's — comparing a budget against spend converted
@@ -161,7 +160,7 @@ export function BudgetSheet({
                   </View>
                 );
               })}
-          </ScrollView>
+          </FormScrollView>
 
           <View style={[formStyles.footer, styles.footerRow]}>
             <TouchableOpacity

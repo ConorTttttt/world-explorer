@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  View, Text, StyleSheet, Modal, Pressable, ScrollView,
+  View, Text, StyleSheet, Modal, Pressable,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { ColorTokens, spacing } from '../../theme';
 import { GradientButton } from '../ui/GradientButton';
 import { PhotoGallery } from '../ui/PhotoGallery';
-import { Field, SheetHeader, useFormStyles } from './formControls';
+import { Field, FormScrollView, SheetHeader, useFormStyles } from './formControls';
 
 interface StopJournalSheetProps {
   place: TripPlace;
@@ -41,10 +41,9 @@ export function StopJournalSheet({ place, onChange, onClose }: StopJournalSheetP
         <SafeAreaView style={formStyles.sheet} edges={['bottom']}>
           <SheetHeader title={place.label} onClose={onClose} />
 
-          <ScrollView
+          <FormScrollView
             style={formStyles.body}
             contentContainerStyle={formStyles.bodyContent}
-            keyboardShouldPersistTaps="handled"
           >
             <Field
               label="Journal title"
@@ -76,7 +75,7 @@ export function StopJournalSheet({ place, onChange, onClose }: StopJournalSheetP
               placeholder="https://photos.app.goo.gl/..."
               autoCapitalize="none"
             />
-          </ScrollView>
+          </FormScrollView>
 
           <View style={formStyles.footer}>
             <GradientButton

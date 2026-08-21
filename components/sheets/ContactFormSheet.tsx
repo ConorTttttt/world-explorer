@@ -12,7 +12,7 @@ import { GradientButton } from '../ui/GradientButton';
 import { AvatarPhoto } from '../ui/AvatarPhoto';
 import { BirthdayField } from '../ui/BirthdayField';
 import {
-  CityField, CountryField, CountryPicker, Field, SheetHeader, useFormStyles,
+  CityField, CountryField, CountryPicker, Field, FormScrollView, SheetHeader, useFormStyles,
 } from './formControls';
 
 interface ContactFormSheetProps {
@@ -188,10 +188,9 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
             <>
               <SheetHeader title={isEditing ? 'Edit Contact' : 'New Contact'} onClose={requestClose} />
 
-              <ScrollView
+              <FormScrollView
                 style={formStyles.body}
                 contentContainerStyle={formStyles.bodyContent}
-                keyboardShouldPersistTaps="handled"
               >
                 <Text style={formStyles.fieldLabel}>Photo (optional)</Text>
                 <AvatarPhoto
@@ -273,7 +272,7 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
                   placeholder="How you met, what you talked about..."
                   multiline
                 />
-              </ScrollView>
+              </FormScrollView>
 
               <View style={formStyles.footer}>
                 <GradientButton
