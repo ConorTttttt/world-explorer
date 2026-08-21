@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { EXPENSE_CATEGORIES, getSpentByCategory } from '../../hooks/useExpenses';
 import { useTheme } from '../../hooks/useTheme';
 import { ExpenseCategory, TripExpense } from '../../shared/types';
@@ -25,6 +25,11 @@ export function CategoryBudgetList({ expenses, currency, categoryBudgets }: Cate
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
+  // Collapsed by default: the over-budget count in the header already answers
+  // "am I fine" at a glance, and a trip with several caps set would otherwise
+  // push the expense list itself below the fold every time the tab opens.
+  const [expanded, setExpanded] = useState(false);
+
   const spentByCategory = useMemo(() => getSpentByCategory(expenses), [expenses]);
 
   // Trip order (EXPENSE_CATEGORIES), not insertion order into categoryBudgets,
@@ -43,44 +48,61 @@ export function CategoryBudgetList({ expenses, currency, categoryBudgets }: Cate
 
   return (
     <View style={styles.card}>
-      <View style={styles.header}>
+      <TouchableOpacity
+        style={styles.header}
+        onPress={() => setExpanded(e => !e)}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={
+          `Category budgets. ${overCount > 0 ? `${overCount} over budget. ` : ''}` +
+          (expanded ? 'Collapse.' : 'Expand.')
+        }
+      >
         <Text style={styles.title}>Category Budgets</Text>
-        {overCount > 0 && (
-          <Text style={styles.overCount}>
-            {overCount} over budget
-          </Text>
-        )}
-      </View>
+        <View style={styles.headerRight}>
+          {overCount > 0 && (
+            <Text style={styles.overCount}>
+              {overCount} over budget
+            </Text>
+          )}
+          <Text style={styles.chevron}>{expanded ? '⌄' : '›'}</Text>
+        </View>
+      </TouchableOpacity>
 
-      {rows.map(({ category, budget, spent, progress }) => {
-        const meta = EXPENSE_CATEGORY_META[category];
-        const tone = budgetToneColor(progress.percent, colors);
-        return (
-          <View key={category} style={styles.row}>
-            <View style={styles.rowTop}>
-              <Text style={styles.rowLabel} numberOfLines={1}>
-                {meta.emoji} {meta.label}
-              </Text>
-              <Text style={[styles.rowAmount, progress.isOver && { color: colors.danger }]}>
-                {formatAmount(spent, currency)}
-                <Text style={styles.rowAmountMuted}> / {formatAmount(budget, currency)}</Text>
-              </Text>
-            </View>
+      {expanded && (
+        <View style={styles.rows}>
+          {rows.map(({ category, budget, spent, progress }) => {
+            const meta = EXPENSE_CATEGORY_META[category];
+            const tone = budgetToneColor(progress.percent, colors);
+            return (
+              <View key={category} style={styles.row}>
+                <View style={styles.rowTop}>
+                  <Text style={styles.rowLabel} numberOfLines={1}>
+                    {meta.emoji} {meta.label}
+                  </Text>
+                  <Text style={[styles.rowAmount, progress.isOver && { color: colors.danger }]}>
+                    {formatAmount(spent, currency)}
+                    <Text style={styles.rowAmountMuted}> / {formatAmount(budget, currency)}</Text>
+                  </Text>
+                </View>
 
-            <View style={styles.track}>
-              <View
-                style={[styles.fill, { width: `${progress.fillPercent}%`, backgroundColor: tone }]}
-              />
-            </View>
+                <View style={styles.track}>
+                  <View
+                    style={[styles.fill, { width: `${progress.fillPercent}%`, backgroundColor: tone }]}
+                  />
+                </View>
 
-            {progress.isOver && (
-              <Text style={styles.overText}>
-                ⚠️ Over by {formatAmount(progress.overBy, currency)}
-              </Text>
-            )}
-          </View>
-        );
-      })}
+                {progress.isOver && (
+                  <Text style={styles.overText}>
+                    ⚠️ Over by {formatAmount(progress.overBy, currency)}
+                  </Text>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
@@ -97,11 +119,11 @@ function createStyles(colors: ColorTokens) {
     },
     header: {
       flexDirection: 'row',
-      alignItems: 'baseline',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.md,
-      marginBottom: spacing.md,
     },
+    headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     title: {
       fontFamily: fonts.bodyMedium,
       fontSize: 11,
@@ -110,7 +132,9 @@ function createStyles(colors: ColorTokens) {
       letterSpacing: 0.5,
     },
     overCount: { fontFamily: fonts.bodyMedium, fontSize: 11, color: colors.danger },
+    chevron: { fontSize: 14, color: colors.textMuted },
 
+    rows: { marginTop: spacing.md },
     row: { marginBottom: spacing.md },
     rowTop: {
       flexDirection: 'row',

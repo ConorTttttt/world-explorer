@@ -1117,8 +1117,32 @@ function buildGlobeHTML(
     return { lat: latM / DEG, lng: lngM / DEG };
   }
 
-  function midpoint(a, b) {
-    return arcMidpoint(a.lat, a.lng, b.lat, b.lng);
+  /**
+   * The point a fraction `f` of the way along the great circle from (lat1,
+   * lng1) to (lat2,lng2) — f=0 is the start, f=1 the end, f=0.5 the same
+   * point arcMidpoint gives. This is the ground track a globe.gl arc actually
+   * follows, so walking a marker along it at increasing f is what makes the
+   * marker ride the drawn line instead of drifting off to one side of it.
+   */
+  function arcPointAt(lat1, lng1, lat2, lng2, f) {
+    var lat1r = lat1 * DEG, lng1r = lng1 * DEG;
+    var lat2r = lat2 * DEG, lng2r = lng2 * DEG;
+    var d = Math.acos(Math.min(1, Math.max(-1,
+      Math.sin(lat1r) * Math.sin(lat2r) +
+      Math.cos(lat1r) * Math.cos(lat2r) * Math.cos(lng2r - lng1r)
+    )));
+    // Coincident points have no bearing to interpolate along.
+    if (d === 0) return { lat: lat1, lng: lng1 };
+
+    var A = Math.sin((1 - f) * d) / Math.sin(d);
+    var B = Math.sin(f * d) / Math.sin(d);
+    var x = A * Math.cos(lat1r) * Math.cos(lng1r) + B * Math.cos(lat2r) * Math.cos(lng2r);
+    var y = A * Math.cos(lat1r) * Math.sin(lng1r) + B * Math.cos(lat2r) * Math.sin(lng2r);
+    var z = A * Math.sin(lat1r) + B * Math.sin(lat2r);
+    return {
+      lat: Math.atan2(z, Math.sqrt(x * x + y * y)) / DEG,
+      lng: Math.atan2(y, x) / DEG
+    };
   }
 
   /**
@@ -1184,6 +1208,11 @@ function buildGlobeHTML(
     var points = [];
     var html = [];
 
+    // Beat before a leg's travel starts: long enough to read as "arrived and
+    // looking at where we're headed from", short enough that a many-stop trip
+    // doesn't drag.
+    var FOCUS_MS = 350;
+
     // Everything drawn during the run reads as travelled — the animation is the
     // journey being made, not a forecast. The real past/future styling lands
     // once it finishes.
@@ -1191,13 +1220,6 @@ function buildGlobeHTML(
       points = points.concat(markerPoints(i, 'completed'));
       html.push(stopPin(i, 'completed'));
       globe.pointsData(points.slice());
-      globe.htmlElementsData(html.slice());
-    }
-
-    function showLegIcon(i) {
-      var icon = legIcon(i);
-      if (!icon) return;
-      html.push(icon);
       globe.htmlElementsData(html.slice());
     }
 
@@ -1227,18 +1249,24 @@ function buildGlobeHTML(
         return;
       }
 
-      var mid = midpoint(places[i - 1], places[i]);
-      globe.pointOfView(
-        { lat: mid.lat, lng: mid.lng, altitude: legAltitude(places[i - 1], places[i]) },
-        speedMs
-      );
-
+      var from = places[i - 1];
+      var to = places[i];
+      var altitude = legAltitude(from, to);
       var arc = buildArc(i, 'completed');
+
+      // Land on A and hold there for a beat before the leg starts moving —
+      // the "arrived, looking at where we're headed from" pause the travel
+      // motion plays off. Even when the camera is already close (it should
+      // be, from the previous leg's tracking landing on this same point),
+      // the beat still gives the eye a fixed moment to register the stop.
+      globe.pointOfView({ lat: from.lat, lng: from.lng, altitude: altitude }, FOCUS_MS);
 
       if (!arc) {
         // Stops sharing coordinates have no leg to draw; just land on them.
-        showStop(i);
-        timeout(function() { drawLeg(i + 1); }, speedMs);
+        timeout(function() {
+          showStop(i);
+          timeout(function() { drawLeg(i + 1); }, speedMs);
+        }, FOCUS_MS);
         return;
       }
 
@@ -1246,36 +1274,64 @@ function buildGlobeHTML(
       arc.dashGap = 1;
       arc.dashAnimate = 0;
       arcs.push(arc);
+
+      // The icon starts pinned to A and is walked to B frame by frame in
+      // animateLeg below, alongside the line growing and the camera tracking
+      // it — a single moving object tells the "how" of the leg, rather than
+      // a badge that's already waiting at the midpoint before anything moves.
+      var iconEntry = {
+        kind: 'icon',
+        lat: from.lat, lng: from.lng,
+        altitude: 0.35,
+        emoji: transportEmoji(to.transportMode)
+      };
+      html.push(iconEntry);
       globe.arcsData(arcs.slice());
-      // The badge goes up with the line, not after it, so the leg says how it
-      // was travelled the whole time it's being drawn.
-      showLegIcon(i);
+      globe.htmlElementsData(html.slice());
 
-      animateDash(arc, speedMs, function() {
-        showStop(i);
-        timeout(function() { drawLeg(i + 1); }, speedMs);
-      });
+      timeout(function() {
+        animateLeg(arc, from, to, iconEntry, altitude, speedMs, function() {
+          showStop(i);
+          timeout(function() { drawLeg(i + 1); }, 150);
+        });
+      }, FOCUS_MS);
     }
-  }
 
-  /** Grows one arc from a speck to a full line over the given duration. */
-  function animateDash(arc, duration, done) {
-    var start = null;
-    function frame(ts) {
-      if (start === null) start = ts;
-      var t = Math.min(1, (ts - start) / duration);
-      arc.dashLength = 0.01 + t * 0.99;
-      arc.dashGap = 1 - t;
-      globe.arcDashLength(globe.arcDashLength());
-      globe.arcDashGap(globe.arcDashGap());
-      if (t < 1) {
-        dashRaf = requestAnimationFrame(frame);
-      } else {
-        dashRaf = null;
-        if (done) done();
+    /**
+     * Walks one leg: the dash grows from a speck to the full line, the
+     * transport icon rides the same great-circle path the line follows, and
+     * the camera stays centred on wherever the icon currently is — the leg
+     * reads as being flown from A to B, not just revealed in place.
+     */
+    function animateLeg(arc, from, to, iconEntry, altitude, duration, done) {
+      var start = null;
+      function frame(ts) {
+        if (start === null) start = ts;
+        var t = Math.min(1, (ts - start) / duration);
+
+        arc.dashLength = 0.01 + t * 0.99;
+        arc.dashGap = 1 - t;
+        globe.arcDashLength(globe.arcDashLength());
+        globe.arcDashGap(globe.arcDashGap());
+
+        var tip = arcPointAt(from.lat, from.lng, to.lat, to.lng, t);
+        iconEntry.lat = tip.lat;
+        iconEntry.lng = tip.lng;
+        globe.htmlElementsData(html.slice());
+        // Zero-duration: the camera is set directly to this frame's position
+        // rather than eased toward it, so it tracks the icon exactly instead
+        // of trailing behind on its own transition curve.
+        globe.pointOfView({ lat: tip.lat, lng: tip.lng, altitude: altitude }, 0);
+
+        if (t < 1) {
+          dashRaf = requestAnimationFrame(frame);
+        } else {
+          dashRaf = null;
+          if (done) done();
+        }
       }
+      dashRaf = requestAnimationFrame(frame);
     }
-    dashRaf = requestAnimationFrame(frame);
   }
 
   // --- Flat map ---------------------------------------------------------
