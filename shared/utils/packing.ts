@@ -1,5 +1,6 @@
 import {
-  PackingPreset, PackingSubList, PackingSubListItem, TripPackingItem, TripPackingList,
+  PackingHeading, PackingPreset, PackingSubList, PackingSubListItem, TripPackingItem,
+  TripPackingList,
 } from '../types';
 
 /**
@@ -63,7 +64,8 @@ export function looseTripItem(
   id: string,
   label: string,
   notes: string,
-  quantity: number
+  quantity: number,
+  headingId: string | null = null
 ): TripPackingItem {
   return {
     id,
@@ -76,13 +78,15 @@ export function looseTripItem(
     sourceItemId: null,
     // Nothing to drift from, so there's no version to record.
     snapshotVersion: '',
+    headingId,
   };
 }
 
 function copyFromSubList(
   id: string,
   subList: PackingSubList,
-  item: PackingSubListItem
+  item: PackingSubListItem,
+  headingId: string | null
 ): TripPackingItem {
   return {
     id,
@@ -96,6 +100,7 @@ function copyFromSubList(
     sourceItemId: item.id,
     // Pinning the sub-list's updatedAt is what later makes an edit detectable.
     snapshotVersion: subList.updatedAt,
+    headingId,
   };
 }
 
@@ -108,10 +113,11 @@ function copyFromSubList(
 export function newItemsFromSubList(
   subList: PackingSubList,
   existing: TripPackingItem[],
-  makeId: () => string
+  makeId: () => string,
+  headingId: string | null = null
 ): TripPackingItem[] {
   return missingFromTrip(subList, existing).map(item =>
-    copyFromSubList(makeId(), subList, item)
+    copyFromSubList(makeId(), subList, item, headingId)
   );
 }
 
@@ -270,7 +276,150 @@ export function applySubListUpdate(
   );
 
   if (mode === 'ignore') return next;
-  return [...next, ...newItemsFromSubList(subList, next, makeId)];
+
+  // Whatever heading the sub-list's surviving lines already sit under — even
+  // one it was renamed into — is where the newly-added ones should land too.
+  const headingId = next.find(i => i.sourceSubListId === subList.id)?.headingId ?? null;
+  return [...next, ...newItemsFromSubList(subList, next, makeId, headingId)];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Headings                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Same shape of update as withTripPackingItems, but working over the whole
+ * list rather than just its items — needed for anything that touches headings
+ * alongside them.
+ */
+export function withTripPackingList(
+  lists: TripPackingList[],
+  tripId: string,
+  update: (list: TripPackingList) => TripPackingList,
+  now: string
+): TripPackingList[] {
+  const existing = lists.find(l => l.tripId === tripId);
+  if (existing) {
+    return lists.map(l => (l.tripId === tripId ? update(l) : l));
+  }
+  return [...lists, update({ tripId, items: [], headings: [], createdAt: now })];
+}
+
+/**
+ * Adds a sub-list's new items to the trip, filed under a heading named after
+ * it. A top-up — adding the same sub-list again once it's already on the
+ * trip — reuses whichever heading its earlier lines ended up under, even a
+ * renamed one, rather than starting a second section for the same sub-list.
+ */
+export function addSubListToTrip(
+  list: TripPackingList,
+  subList: PackingSubList,
+  makeId: () => string
+): TripPackingList {
+  const newItems = missingFromTrip(subList, list.items);
+  if (newItems.length === 0) return list;
+
+  const headings = list.headings ?? [];
+  const existingFromThis = list.items.find(i => i.sourceSubListId === subList.id);
+
+  let nextHeadings = headings;
+  let headingId = existingFromThis?.headingId ?? null;
+
+  if (!headingId) {
+    const heading: PackingHeading = { id: makeId(), label: subList.name };
+    nextHeadings = [...headings, heading];
+    headingId = heading.id;
+  }
+
+  return {
+    ...list,
+    items: [
+      ...list.items,
+      ...newItems.map(item => copyFromSubList(makeId(), subList, item, headingId)),
+    ],
+    headings: nextHeadings,
+  };
+}
+
+/**
+ * Adds a preset's sub-lists (each under its own heading, same as
+ * addSubListToTrip) and then its one-off extras as loose lines.
+ */
+export function addPresetToTrip(
+  list: TripPackingList,
+  preset: PackingPreset,
+  subLists: PackingSubList[],
+  makeId: () => string
+): TripPackingList {
+  let next = list;
+
+  preset.subListIds.forEach(id => {
+    const subList = subLists.find(s => s.id === id);
+    if (subList) next = addSubListToTrip(next, subList, makeId);
+  });
+
+  if (preset.extraItems.length === 0) return next;
+
+  return {
+    ...next,
+    items: [
+      ...next.items,
+      ...preset.extraItems.map(item =>
+        looseTripItem(makeId(), item.label, item.notes ?? '', 1)
+      ),
+    ],
+  };
+}
+
+/** Starts a new, empty heading — visible immediately so items can be moved into it. */
+export function addHeading(
+  list: TripPackingList,
+  label: string,
+  makeId: () => string
+): TripPackingList {
+  const trimmed = label.trim();
+  if (!trimmed) return list;
+  const heading: PackingHeading = { id: makeId(), label: trimmed };
+  return { ...list, headings: [...(list.headings ?? []), heading] };
+}
+
+export function renameHeading(
+  list: TripPackingList,
+  headingId: string,
+  label: string
+): TripPackingList {
+  const trimmed = label.trim();
+  if (!trimmed) return list;
+  return {
+    ...list,
+    headings: (list.headings ?? []).map(h => (h.id === headingId ? { ...h, label: trimmed } : h)),
+  };
+}
+
+/**
+ * Removes a heading without touching the lines under it — they fall back to
+ * no heading rather than being deleted. sourceSubListId is untouched too, so
+ * this doesn't affect drift detection or make a later top-up from the same
+ * sub-list start a duplicate section; it just starts a fresh one.
+ */
+export function removeHeading(list: TripPackingList, headingId: string): TripPackingList {
+  return {
+    ...list,
+    headings: (list.headings ?? []).filter(h => h.id !== headingId),
+    items: list.items.map(i => (i.headingId === headingId ? { ...i, headingId: null } : i)),
+  };
+}
+
+/** Files one line under a different heading, or null to un-file it. */
+export function moveItemToHeading(
+  list: TripPackingList,
+  itemId: string,
+  headingId: string | null
+): TripPackingList {
+  return {
+    ...list,
+    items: list.items.map(i => (i.id === itemId ? { ...i, headingId } : i)),
+  };
 }
 
 /** One display group: a source sub-list, or the loose items at the end. */
@@ -330,4 +479,60 @@ export function groupPackingItems(
 
   // Hand-added lines read as the overflow at the bottom, never the headline.
   return sections.sort((a, b) => Number(a.key === LOOSE_KEY) - Number(b.key === LOOSE_KEY));
+}
+
+/** One heading's worth of lines on the trip's own list, plus the unfiled ones. */
+export interface HeadingSection {
+  key: string;
+  /** Null for the trailing "no heading" bucket. */
+  headingId: string | null;
+  title: string;
+  data: TripPackingItem[];
+}
+
+const NO_HEADING_KEY = 'none';
+
+/**
+ * Groups a trip's items by the heading each is filed under, in the headings'
+ * own order — not the order items happen to appear — so reordering headings
+ * (were that ever added) would reorder the sections without touching a single
+ * item. Unfiled lines trail behind every heading, empty ones included, so a
+ * heading someone just made is still there to receive the first line moved
+ * into it.
+ */
+export function groupItemsByHeading(
+  items: TripPackingItem[],
+  headings: PackingHeading[]
+): HeadingSection[] {
+  const validIds = new Set(headings.map(h => h.id));
+  const byHeading = new Map<string, TripPackingItem[]>();
+  const unfiled: TripPackingItem[] = [];
+
+  items.forEach(item => {
+    if (item.headingId && validIds.has(item.headingId)) {
+      const bucket = byHeading.get(item.headingId);
+      if (bucket) bucket.push(item);
+      else byHeading.set(item.headingId, [item]);
+    } else {
+      unfiled.push(item);
+    }
+  });
+
+  const sections: HeadingSection[] = headings.map(h => ({
+    key: h.id,
+    headingId: h.id,
+    title: h.label,
+    data: sortPackingItems(byHeading.get(h.id) ?? []),
+  }));
+
+  if (unfiled.length > 0 || sections.length === 0) {
+    sections.push({
+      key: NO_HEADING_KEY,
+      headingId: null,
+      title: 'Unsorted',
+      data: sortPackingItems(unfiled),
+    });
+  }
+
+  return sections;
 }

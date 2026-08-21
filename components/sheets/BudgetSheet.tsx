@@ -176,6 +176,7 @@ export function BudgetSheet({
               title="Save"
               onPress={handleSave}
               disabled={!canSave}
+              wrapperStyle={styles.saveBtnWrap}
               style={styles.saveBtn}
               textStyle={styles.saveBtnText}
             />
@@ -270,7 +271,8 @@ function createStyles(colors: ColorTokens) {
     cancelBtnText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.textSecondary },
     // GradientButton wraps its gradient in a plain TouchableOpacity, so the
     // stretch has to come from the gradient's own style, not a wrapper.
-    saveBtn: { flex: 1, paddingVertical: 13 },
+    saveBtnWrap: { flex: 1 },
+    saveBtn: { paddingVertical: 13 },
     saveBtnText: { fontSize: 14 },
   });
 }

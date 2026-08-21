@@ -9,19 +9,20 @@ interface PackingItemActionSheetProps {
   /** The item long-pressed, used as the sheet's title. */
   label: string;
   onEdit: () => void;
+  onMove: () => void;
   onDelete: () => void;
   onClose: () => void;
 }
 
 /** What you can do with one packing line, reached by long-pressing it. */
 export function PackingItemActionSheet({
-  label, onEdit, onDelete, onClose,
+  label, onEdit, onMove, onDelete, onClose,
 }: PackingItemActionSheetProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   return (
-    <GorhomSheet snapPoints={['32%']} onClose={onClose}>
+    <GorhomSheet snapPoints={['40%']} onClose={onClose}>
       <BottomSheetView style={styles.body}>
         <Text style={styles.title} numberOfLines={2}>{label}</Text>
 
@@ -33,6 +34,16 @@ export function PackingItemActionSheet({
           accessibilityLabel={`Edit ${label}`}
         >
           <Text style={styles.actionText}>✎  Edit item</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.action}
+          onPress={onMove}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`Move ${label} to a different heading`}
+        >
+          <Text style={styles.actionText}>📂  Move to heading</Text>
         </TouchableOpacity>
 
         <TouchableOpacity

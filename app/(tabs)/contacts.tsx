@@ -6,6 +6,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { ActionSheet } from '../../components/sheets/ActionSheet';
 import { ContactFormSheet } from '../../components/sheets/ContactFormSheet';
 import { ContactDetailSheet } from '../../components/sheets/ContactDetailSheet';
 import { ContactFilterSheet } from '../../components/sheets/ContactFilterSheet';
@@ -24,9 +25,9 @@ import {
 import { getSharedPlacesWithPerson, groupSharedPlacesByCountry } from '../../shared/utils/people';
 import { getFlagUrlForCountryName } from '../../shared/utils/flags';
 import {
-  ContactFilterKey, ContactFilters, EMPTY_CONTACT_FILTERS, buildContactFilterOptions,
-  countActiveContactFilters, filterPeople, getAvailableContactFilterKeys,
-  getContactFilterDimension,
+  CONTACT_SORT_OPTIONS, ContactFilterKey, ContactFilters, ContactSort, DEFAULT_CONTACT_SORT,
+  EMPTY_CONTACT_FILTERS, buildContactFilterOptions, countActiveContactFilters, filterPeople,
+  getAvailableContactFilterKeys, getContactFilterDimension, sortPeople,
 } from '../../shared/utils/contactFilters';
 import { ColorTokens, spacing, radius } from '../../theme';
 
@@ -132,10 +133,12 @@ export default function ContactsScreen() {
 
   const [people, setPeople] = useStorage<Person[]>('we_people', []);
   const [trips] = useStorage<Trip[]>('we_trips', []);
+  const [sort, setSort] = useStorage<ContactSort>('we_contacts_sort', DEFAULT_CONTACT_SORT);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<ContactFilters>(EMPTY_CONTACT_FILTERS);
   /** Which filter's picker is open, if any. */
   const [pickingFilter, setPickingFilter] = useState<ContactFilterKey | null>(null);
+  const [pickingSort, setPickingSort] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [openPersonId, setOpenPersonId] = useState<string | null>(null);
   const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
@@ -181,8 +184,8 @@ export default function ContactsScreen() {
     : null;
 
   const filtered = useMemo(
-    () => filterPeople(people, filters, search),
-    [people, filters, search]
+    () => sortPeople(filterPeople(people, filters, search), sort),
+    [people, filters, search, sort]
   );
 
   // Only offer a pill for a dimension somebody has actually filled in, and keep
@@ -225,6 +228,18 @@ export default function ContactsScreen() {
             onChangeText={setSearch}
           />
         </View>
+
+        <TouchableOpacity
+          style={styles.sortBtn}
+          onPress={() => setPickingSort(true)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`Sort contacts: ${
+            CONTACT_SORT_OPTIONS.find(o => o.value === sort)?.label ?? ''
+          }. Change`}
+        >
+          <Ionicons name="swap-vertical-outline" size={16} color={colors.textSecondary} />
+        </TouchableOpacity>
       </View>
 
       {filterKeys.length > 0 && (
@@ -340,6 +355,22 @@ export default function ContactsScreen() {
         />
       )}
 
+      {pickingSort && (
+        <ActionSheet
+          title="Sort Contacts"
+          options={CONTACT_SORT_OPTIONS.map(option => ({
+            key: option.value,
+            label: option.label,
+            icon: option.value === sort ? '✓' : undefined,
+          }))}
+          onSelect={value => {
+            setSort(value as ContactSort);
+            setPickingSort(false);
+          }}
+          onClose={() => setPickingSort(false)}
+        />
+      )}
+
       {isAdding && (
         <ContactFormSheet onSave={handleCreate} onClose={() => setIsAdding(false)} />
       )}
@@ -384,8 +415,16 @@ function createStyles(colors: ColorTokens) {
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     addBtn: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radius.md },
     addBtnText: { fontSize: 13, fontWeight: '600' },
-    searchRow: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+    },
     searchField: {
+      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
@@ -400,6 +439,16 @@ function createStyles(colors: ColorTokens) {
       paddingVertical: 10,
       color: colors.textPrimary,
       fontSize: 14,
+    },
+    sortBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: radius.md,
+      backgroundColor: colors.inputBg,
+      borderWidth: 0.5,
+      borderColor: colors.inputBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     filterScroll: { flexGrow: 0, flexShrink: 0 },
     filterRow: {

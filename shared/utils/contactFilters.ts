@@ -165,3 +165,39 @@ export function getAvailableContactFilterKeys(people: Person[]): ContactFilterKe
 export function countActiveContactFilters(filters: ContactFilters): number {
   return CONTACT_FILTER_DIMENSIONS.filter(d => filters[d.key]).length;
 }
+
+/**
+ * How the contact list is ordered. 'dateAddedAsc' — oldest first — is the
+ * default because it's what the list has always shown: new contacts are
+ * appended to storage, so leaving the sort untouched must not reorder anyone
+ * who never opens the control.
+ */
+export type ContactSort = 'dateAddedAsc' | 'dateAddedDesc' | 'nameAsc' | 'nameDesc';
+
+export const DEFAULT_CONTACT_SORT: ContactSort = 'dateAddedAsc';
+
+export interface ContactSortOption {
+  value: ContactSort;
+  label: string;
+}
+
+export const CONTACT_SORT_OPTIONS: ContactSortOption[] = [
+  { value: 'dateAddedDesc', label: 'Newest added' },
+  { value: 'dateAddedAsc', label: 'Oldest added' },
+  { value: 'nameAsc', label: 'Name (A–Z)' },
+  { value: 'nameDesc', label: 'Name (Z–A)' },
+];
+
+export function sortPeople(people: Person[], sort: ContactSort): Person[] {
+  const sorted = [...people];
+  switch (sort) {
+    case 'dateAddedAsc':
+      return sorted.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    case 'dateAddedDesc':
+      return sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    case 'nameAsc':
+      return sorted.sort((a, b) => a.name.localeCompare(b.name));
+    case 'nameDesc':
+      return sorted.sort((a, b) => b.name.localeCompare(a.name));
+  }
+}

@@ -1,12 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, Animated, TouchableOpacity, Alert,
+  View, Text, StyleSheet, Animated, TouchableOpacity, Alert, ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { randomUUID } from 'expo-crypto';
+import { ActionSheet } from '../sheets/ActionSheet';
+import type { ActionSheetOption } from '../sheets/ActionSheet';
 import { PackingItemSheet } from '../sheets/PackingItemSheet';
 import type { PackingItemResult } from '../sheets/PackingItemSheet';
 import { PackingItemActionSheet } from '../sheets/PackingItemActionSheet';
+import { PackingHeadingSheet } from '../sheets/PackingHeadingSheet';
 import { PresetPickerSheet } from '../sheets/PresetPickerSheet';
 import { SubListPickerSheet } from '../sheets/SubListPickerSheet';
 import { SubListDiffSheet } from '../sheets/SubListDiffSheet';
@@ -16,17 +19,20 @@ import {
 } from '../../hooks/usePacking';
 import { useTheme } from '../../hooks/useTheme';
 import {
-  PackingPreset, PackingSubList, TripPackingItem,
+  PackingHeading, PackingPreset, PackingSubList, TripPackingItem, TripPackingList,
 } from '../../shared/types';
 import {
-  SubListUpdate, SubListUpdateMode, applySubListUpdate, findTripPackingList,
-  getPackingProgress, getSubListUpdates, newItemsFromPreset, newItemsFromSubList,
-  looseTripItem, sortPackingItems, toggleItemChecked, withTripPackingItems,
+  SubListUpdate, SubListUpdateMode, addHeading, addPresetToTrip, addSubListToTrip,
+  applySubListUpdate, findTripPackingList, getPackingProgress, getSubListUpdates,
+  groupItemsByHeading, looseTripItem, moveItemToHeading, removeHeading, renameHeading,
+  toggleItemChecked, withTripPackingList,
 } from '../../shared/utils/packing';
 import { ColorTokens, darkColors, fonts, radius, spacing } from '../../theme';
 
 /** Which line the item sheet is editing — a new one, or an existing one. */
 type ItemTarget = { kind: 'new' } | { kind: 'edit'; item: TripPackingItem };
+/** Which heading the naming sheet is editing — a new one, or an existing one. */
+type HeadingTarget = { kind: 'new' } | { kind: 'rename'; heading: PackingHeading };
 
 interface TripPackingTabProps {
   tripId: string;
@@ -55,27 +61,36 @@ export function TripPackingTab({
 
   const [itemTarget, setItemTarget] = useState<ItemTarget | null>(null);
   const [actionItem, setActionItem] = useState<TripPackingItem | null>(null);
+  const [movingItem, setMovingItem] = useState<TripPackingItem | null>(null);
+  const [headingTarget, setHeadingTarget] = useState<HeadingTarget | null>(null);
+  const [headingMenu, setHeadingMenu] = useState<PackingHeading | null>(null);
   const [showPresets, setShowPresets] = useState(false);
   const [showSubLists, setShowSubLists] = useState(false);
   const [diffTarget, setDiffTarget] = useState<SubListUpdate | null>(null);
 
   const list = findTripPackingList(lists, tripId);
   const items = useMemo(() => list?.items ?? [], [list]);
+  const headings = useMemo(() => list?.headings ?? [], [list]);
 
   const progress = useMemo(() => getPackingProgress(items), [items]);
-  const sorted = useMemo(() => sortPackingItems(items), [items]);
+  const sections = useMemo(() => groupItemsByHeading(items, headings), [items, headings]);
   const updates = useMemo(() => getSubListUpdates(items, subLists), [items, subLists]);
 
-  // Where the packed block starts, so the divider lands in exactly one place.
-  const firstCheckedIndex = sorted.findIndex(i => i.isChecked);
-
   /** Every write goes through here so the list is created on first use. */
-  const updateItems = useCallback(
-    (update: (prev: TripPackingItem[]) => TripPackingItem[]) => {
+  const updateList = useCallback(
+    (update: (prev: TripPackingList) => TripPackingList) => {
       const now = new Date().toISOString();
-      setLists(prev => withTripPackingItems(prev, tripId, update, now));
+      setLists(prev => withTripPackingList(prev, tripId, update, now));
     },
     [setLists, tripId]
+  );
+
+  /** Same as updateList, for a change that only ever touches the items. */
+  const updateItems = useCallback(
+    (update: (prev: TripPackingItem[]) => TripPackingItem[]) => {
+      updateList(prev => ({ ...prev, items: update(prev.items) }));
+    },
+    [updateList]
   );
 
   const toggleItem = useCallback(
@@ -87,7 +102,7 @@ export function TripPackingTab({
   );
 
   /** Start Fresh: writes the empty list so the trip counts as packed-planned. */
-  const startFresh = useCallback(() => updateItems(prev => prev), [updateItems]);
+  const startFresh = useCallback(() => updateList(prev => prev), [updateList]);
 
   const handleItemSave = useCallback(
     ({ label, notes, quantity }: PackingItemResult) => {
@@ -127,18 +142,18 @@ export function TripPackingTab({
 
   const handlePickPreset = useCallback(
     (preset: PackingPreset) => {
-      updateItems(prev => [...prev, ...newItemsFromPreset(preset, subLists, prev, randomUUID)]);
+      updateList(prev => addPresetToTrip(prev, preset, subLists, randomUUID));
       setShowPresets(false);
     },
-    [subLists, updateItems]
+    [subLists, updateList]
   );
 
   const handlePickSubList = useCallback(
     (subList: PackingSubList) => {
-      updateItems(prev => [...prev, ...newItemsFromSubList(subList, prev, randomUUID)]);
+      updateList(prev => addSubListToTrip(prev, subList, randomUUID));
       setShowSubLists(false);
     },
-    [updateItems]
+    [updateList]
   );
 
   const handleApplyUpdate = useCallback(
@@ -147,6 +162,36 @@ export function TripPackingTab({
       setDiffTarget(null);
     },
     [updateItems]
+  );
+
+  const handleHeadingSave = useCallback(
+    (label: string) => {
+      if (headingTarget?.kind === 'rename') {
+        const id = headingTarget.heading.id;
+        updateList(prev => renameHeading(prev, id, label));
+      } else {
+        updateList(prev => addHeading(prev, label, randomUUID));
+      }
+      setHeadingTarget(null);
+    },
+    [headingTarget, updateList]
+  );
+
+  /** Ungroups its lines rather than deleting them — nothing on the trip is lost. */
+  const handleRemoveHeading = useCallback(
+    (heading: PackingHeading) => {
+      setHeadingMenu(null);
+      updateList(prev => removeHeading(prev, heading.id));
+    },
+    [updateList]
+  );
+
+  const handleMoveItem = useCallback(
+    (headingId: string | null) => {
+      if (movingItem) updateList(prev => moveItemToHeading(prev, movingItem.id, headingId));
+      setMovingItem(null);
+    },
+    [movingItem, updateList]
   );
 
   // Nothing until the first read lands, or the empty state flashes up on every
@@ -239,57 +284,110 @@ export function TripPackingTab({
             already built.
           </Text>
         ) : (
-          sorted.map((item, index) => (
-            <View key={item.id}>
-              {index === firstCheckedIndex && (
-                <View style={styles.divider}>
-                  <View style={styles.dividerLine} />
-                  <Text style={styles.dividerLabel}>Packed</Text>
-                  <View style={styles.dividerLine} />
-                </View>
-              )}
-              <PackingItemRow
-                item={item}
-                onToggle={() => toggleItem(item.id)}
-                onLongPress={() => setActionItem(item)}
-              />
-            </View>
-          ))
+          sections.map(section => {
+            // A heading-free list still reads as one plain run of items — the
+            // "Unsorted" label only earns its place once something else on the
+            // trip actually has a heading to sit apart from.
+            const showHeader = section.headingId !== null || headings.length > 0;
+            const firstCheckedIndex = section.data.findIndex(i => i.isChecked);
+
+            return (
+              <View key={section.key} style={styles.section}>
+                {showHeader && (
+                  <View style={styles.sectionHeader}>
+                    <Text style={styles.sectionTitle} numberOfLines={1}>
+                      {section.title}
+                    </Text>
+                    <Text style={styles.sectionCount}>{section.data.length}</Text>
+                    {section.headingId !== null && (
+                      <TouchableOpacity
+                        style={styles.sectionMenuBtn}
+                        onPress={() => {
+                          const heading = headings.find(h => h.id === section.headingId);
+                          if (heading) setHeadingMenu(heading);
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Options for ${section.title}`}
+                      >
+                        <Text style={styles.sectionMenuBtnText}>⋯</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+
+                {section.data.map((item, index) => (
+                  <View key={item.id}>
+                    {index === firstCheckedIndex && (
+                      <View style={styles.divider}>
+                        <View style={styles.dividerLine} />
+                        <Text style={styles.dividerLabel}>Packed</Text>
+                        <View style={styles.dividerLine} />
+                      </View>
+                    )}
+                    <PackingItemRow
+                      item={item}
+                      onToggle={() => toggleItem(item.id)}
+                      onLongPress={() => setActionItem(item)}
+                    />
+                  </View>
+                ))}
+              </View>
+            );
+          })
         )}
       </Animated.ScrollView>
 
       {/* Sits on the screen rather than in the scroll, so adding more is always
-          one tap away however far down the list you are. */}
+          one tap away however far down the list you are. Horizontally
+          scrollable rather than four equal-flex buttons, so a narrow phone
+          doesn't squeeze "+ Sub-list" onto two lines. */}
       <View style={[styles.toolbar, { paddingBottom: insets.bottom + spacing.md }]}>
-        <TouchableOpacity
-          style={styles.toolbarBtn}
-          onPress={() => setItemTarget({ kind: 'new' })}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Add a single item"
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.toolbarRow}
         >
-          <Text style={styles.toolbarBtnText}>+ Item</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setItemTarget({ kind: 'new' })}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Add a single item"
+          >
+            <Text style={styles.toolbarBtnText}>+ Item</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.toolbarBtn}
-          onPress={() => setShowSubLists(true)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Add items from a sub-list"
-        >
-          <Text style={styles.toolbarBtnText}>+ Sub-list</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setHeadingTarget({ kind: 'new' })}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Add a heading"
+          >
+            <Text style={styles.toolbarBtnText}>+ Heading</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.toolbarBtn}
-          onPress={() => setShowPresets(true)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Add items from a preset"
-        >
-          <Text style={styles.toolbarBtnText}>+ Preset</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setShowSubLists(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Add items from a sub-list"
+          >
+            <Text style={styles.toolbarBtnText}>+ Sub-list</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setShowPresets(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Add items from a preset"
+          >
+            <Text style={styles.toolbarBtnText}>+ Preset</Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
 
       {!!itemTarget && (
@@ -308,8 +406,62 @@ export function TripPackingTab({
             setItemTarget({ kind: 'edit', item: actionItem });
             setActionItem(null);
           }}
+          onMove={() => {
+            setMovingItem(actionItem);
+            setActionItem(null);
+          }}
           onDelete={() => confirmDelete(actionItem)}
           onClose={() => setActionItem(null)}
+        />
+      )}
+
+      {!!movingItem && (
+        <ActionSheet
+          title={`Move “${movingItem.label}”`}
+          options={[
+            ...headings
+              .filter(h => h.id !== movingItem.headingId)
+              .map((h): ActionSheetOption => ({ key: h.id, label: h.label, icon: '📂' })),
+            // Only worth offering when the item is actually filed under one.
+            ...(movingItem.headingId
+              ? [{ key: 'none', label: 'No heading' } as ActionSheetOption]
+              : []),
+          ]}
+          onSelect={key => handleMoveItem(key === 'none' ? null : key)}
+          onClose={() => setMovingItem(null)}
+        />
+      )}
+
+      {!!headingMenu && (
+        <ActionSheet
+          title={headingMenu.label}
+          options={[
+            { key: 'rename', label: 'Rename', icon: '✎' },
+            {
+              key: 'remove',
+              label: 'Remove heading',
+              icon: '✕',
+              hint: 'Items stay on the list, just no longer grouped',
+              destructive: true,
+            },
+          ]}
+          onSelect={key => {
+            if (key === 'rename') {
+              setHeadingTarget({ kind: 'rename', heading: headingMenu });
+              setHeadingMenu(null);
+            } else {
+              handleRemoveHeading(headingMenu);
+            }
+          }}
+          onClose={() => setHeadingMenu(null)}
+        />
+      )}
+
+      {!!headingTarget && (
+        <PackingHeadingSheet
+          heading={headingTarget.kind === 'rename' ? headingTarget.heading : null}
+          onSave={handleHeadingSave}
+          onClose={() => setHeadingTarget(null)}
         />
       )}
 
@@ -455,23 +607,42 @@ function createStyles(colors: ColorTokens) {
     freshBtnText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.contacts },
 
     toolbar: {
-      flexDirection: 'row',
-      gap: spacing.sm,
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.md,
       borderTopWidth: 0.5,
       borderTopColor: colors.hairline,
       backgroundColor: colors.glassDark,
     },
+    toolbarRow: { flexDirection: 'row', gap: spacing.sm },
     toolbarBtn: {
-      flex: 1,
       backgroundColor: colors.contactsTint,
       borderWidth: 0.5,
       borderColor: colors.contacts,
       borderRadius: radius.md,
       paddingVertical: 11,
+      paddingHorizontal: spacing.lg,
       alignItems: 'center',
     },
     toolbarBtnText: { fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.contacts },
+
+    section: { marginBottom: spacing.sm },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.xs,
+    },
+    sectionTitle: {
+      flex: 1,
+      fontFamily: fonts.bodyBold,
+      fontSize: 12,
+      color: colors.textSecondary,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+    },
+    sectionCount: { fontFamily: fonts.body, fontSize: 11, color: colors.textMuted },
+    sectionMenuBtn: { paddingHorizontal: 6, paddingVertical: 4 },
+    sectionMenuBtnText: { fontSize: 16, lineHeight: 16, color: colors.textMuted },
   });
 }

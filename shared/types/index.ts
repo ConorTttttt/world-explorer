@@ -476,12 +476,38 @@ export interface TripPackingItem {
    * detectable.
    */
   snapshotVersion: string;
+  /**
+   * Which heading this line sits under on the trip's own list, or null/absent
+   * for one that hasn't been filed under anything. Separate from
+   * sourceSubListId on purpose: that field is only ever about where a line
+   * was copied from, for drift detection, and must never change once set.
+   * headingId is purely how the trip's own list is organised — copying from a
+   * sub-list starts a line under a heading named after it, but from there the
+   * heading can be renamed, the line moved to another one, or the heading
+   * removed (which un-groups its lines rather than deleting them) without
+   * touching what it drifts from.
+   */
+  headingId?: string | null;
+}
+
+/**
+ * A user-defined grouping within one trip's packing list — "Documents",
+ * "Electronics" — so a long list can read as sections instead of one run of
+ * lines. Independent of PackingSubList: a heading here is just an id and a
+ * label, not a reusable checklist, and importing a sub-list only starts one
+ * with a matching name as a convenience.
+ */
+export interface PackingHeading {
+  id: string;
+  label: string;
 }
 
 /** A trip's packing list, one per trip, keyed by the trip it belongs to. */
 export interface TripPackingList {
   tripId: string;
   items: TripPackingItem[];
+  /** Absent on a list saved before headings existed — treat as empty. */
+  headings?: PackingHeading[];
   createdAt: string;
 }
 

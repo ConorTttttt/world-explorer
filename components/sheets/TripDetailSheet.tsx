@@ -278,16 +278,13 @@ export function TripDetailSheet({
             >
               <Text style={styles.deleteBtnText}>Delete</Text>
             </TouchableOpacity>
-            {/* GradientButton applies `style` to its inner gradient, so the
-                flex has to live on a wrapper to size the touchable itself. */}
-            <View style={styles.editBtnWrap}>
-              <GradientButton
-                title="Edit"
-                onPress={onEdit}
-                style={styles.editBtn}
-                textStyle={styles.editBtnText}
-              />
-            </View>
+            <GradientButton
+              title="Edit"
+              onPress={onEdit}
+              wrapperStyle={styles.editBtnWrap}
+              style={styles.editBtn}
+              textStyle={styles.editBtnText}
+            />
           </View>
         </SafeAreaView>
       </View>
