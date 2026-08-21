@@ -12,6 +12,7 @@ import type { BudgetResult } from '../sheets/BudgetSheet';
 import { ExpenseSheet } from '../sheets/ExpenseSheet';
 import { ImportSourceSheet } from '../sheets/ImportSourceSheet';
 import { BudgetBanner } from './BudgetBanner';
+import { CategoryBudgetList } from './CategoryBudgetList';
 import { ExpenseRow } from './ExpenseRow';
 import { useExpenseConversion } from '../../hooks/useExpenseConversion';
 import { getTotalSpent, useExpenses, useUserSettings } from '../../hooks/useExpenses';
@@ -234,6 +235,12 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
           spent={spent}
           tripEndDate={trip.endDate}
           onEdit={() => setEditingBudget(true)}
+        />
+
+        <CategoryBudgetList
+          expenses={expenses}
+          currency={budgetCurrency}
+          categoryBudgets={trip.categoryBudgets ?? {}}
         />
 
         {/* Nothing until the first read lands, or the empty state flashes up on

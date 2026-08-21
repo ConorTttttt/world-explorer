@@ -422,6 +422,42 @@ export function moveItemToHeading(
   };
 }
 
+/** One row of the still-to-pack drag list: a fixed heading landmark, or a line that can be picked up. */
+export type PackingDragRow =
+  | { rowType: 'header'; headingId: string | null }
+  | { rowType: 'item'; itemId: string };
+
+/**
+ * Applies a drag-and-drop reorder of the still-to-pack rows.
+ *
+ * Walks the new row order, assigning each item the heading of the last
+ * header passed over it — which is what lets dropping an item past a header
+ * boundary re-file it, not just reposition it. Checked items are left
+ * exactly where they were: sortPackingItems places them by checkedAt
+ * regardless of array order, so there's nothing for a reorder of the
+ * unchecked ones to disturb.
+ */
+export function applyDragReorder(list: TripPackingList, rows: PackingDragRow[]): TripPackingList {
+  const byId = new Map(list.items.map(i => [i.id, i]));
+  let currentHeading: string | null = null;
+  const reordered: TripPackingItem[] = [];
+
+  rows.forEach(row => {
+    if (row.rowType === 'header') {
+      currentHeading = row.headingId;
+      return;
+    }
+    const item = byId.get(row.itemId);
+    if (!item) return;
+    reordered.push(item.headingId === currentHeading ? item : { ...item, headingId: currentHeading });
+  });
+
+  const movedIds = new Set(reordered.map(i => i.id));
+  const untouched = list.items.filter(i => !movedIds.has(i.id));
+
+  return { ...list, items: [...reordered, ...untouched] };
+}
+
 /** One display group: a source sub-list, or the loose items at the end. */
 export interface PackingSection {
   key: string;

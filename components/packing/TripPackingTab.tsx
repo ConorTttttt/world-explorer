@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, Animated, TouchableOpacity, Alert, ScrollView,
+  View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import DraggableFlatList from 'react-native-draggable-flatlist';
+import type { RenderItemParams } from 'react-native-draggable-flatlist';
 import { randomUUID } from 'expo-crypto';
 import { ActionSheet } from '../sheets/ActionSheet';
 import type { ActionSheetOption } from '../sheets/ActionSheet';
@@ -22,10 +24,10 @@ import {
   PackingHeading, PackingPreset, PackingSubList, TripPackingItem, TripPackingList,
 } from '../../shared/types';
 import {
-  SubListUpdate, SubListUpdateMode, addHeading, addPresetToTrip, addSubListToTrip,
-  applySubListUpdate, findTripPackingList, getPackingProgress, getSubListUpdates,
-  groupItemsByHeading, looseTripItem, moveItemToHeading, removeHeading, renameHeading,
-  toggleItemChecked, withTripPackingList,
+  PackingDragRow, SubListUpdate, SubListUpdateMode, addHeading, addPresetToTrip,
+  addSubListToTrip, applyDragReorder, applySubListUpdate, findTripPackingList,
+  getPackingProgress, getSubListUpdates, groupItemsByHeading, looseTripItem,
+  moveItemToHeading, removeHeading, renameHeading, toggleItemChecked, withTripPackingList,
 } from '../../shared/utils/packing';
 import { ColorTokens, darkColors, fonts, radius, spacing } from '../../theme';
 
@@ -33,6 +35,15 @@ import { ColorTokens, darkColors, fonts, radius, spacing } from '../../theme';
 type ItemTarget = { kind: 'new' } | { kind: 'edit'; item: TripPackingItem };
 /** Which heading the naming sheet is editing — a new one, or an existing one. */
 type HeadingTarget = { kind: 'new' } | { kind: 'rename'; heading: PackingHeading };
+
+/**
+ * One row of the still-to-pack drag list. A header is a fixed landmark —
+ * dragging an item to sit under a different one is what re-files it — so it
+ * carries no drag handle of its own and never moves.
+ */
+type DragRow =
+  | { key: string; rowType: 'header'; headingId: string | null; title: string; count: number }
+  | { key: string; rowType: 'item'; item: TripPackingItem };
 
 interface TripPackingTabProps {
   tripId: string;
@@ -75,6 +86,49 @@ export function TripPackingTab({
   const progress = useMemo(() => getPackingProgress(items), [items]);
   const sections = useMemo(() => groupItemsByHeading(items, headings), [items, headings]);
   const updates = useMemo(() => getSubListUpdates(items, subLists), [items, subLists]);
+
+  // The draggable region only ever holds what's still to pack — a packed
+  // item's place comes from when it was ticked (sortPackingItems), not from
+  // where it sits in the array, so dragging it around would have nothing
+  // real to change. Headers still show even with nothing left under them, so
+  // there's somewhere to drop the next item filed there.
+  const dragRows = useMemo<DragRow[]>(() => {
+    const rows: DragRow[] = [];
+    sections.forEach(section => {
+      const unchecked = section.data.filter(i => !i.isChecked);
+      // A heading-free list still reads as one plain run of items — the
+      // header only earns its place once something on the trip actually has
+      // a heading to sit apart from.
+      const showHeader = section.headingId !== null || headings.length > 0;
+      if (showHeader) {
+        rows.push({
+          key: `h-${section.key}`,
+          rowType: 'header',
+          headingId: section.headingId,
+          title: section.title,
+          count: unchecked.length,
+        });
+      }
+      unchecked.forEach(item => rows.push({ key: item.id, rowType: 'item', item }));
+    });
+    return rows;
+  }, [sections, headings.length]);
+
+  const headingLabelById = useMemo(
+    () => new Map(headings.map(h => [h.id, h.label])),
+    [headings]
+  );
+
+  // Packed items settle into one flat, most-recently-ticked-first run at the
+  // bottom regardless of heading — reordering only matters while still
+  // deciding what to bring.
+  const packedItems = useMemo(
+    () =>
+      items
+        .filter(i => i.isChecked)
+        .sort((a, b) => (b.checkedAt ?? '').localeCompare(a.checkedAt ?? '')),
+    [items]
+  );
 
   /** Every write goes through here so the list is created on first use. */
   const updateList = useCallback(
@@ -194,6 +248,56 @@ export function TripPackingTab({
     [movingItem, updateList]
   );
 
+  const handleDragEnd = useCallback(
+    (data: DragRow[]) => {
+      const rows: PackingDragRow[] = data.map(row =>
+        row.rowType === 'header'
+          ? { rowType: 'header', headingId: row.headingId }
+          : { rowType: 'item', itemId: row.item.id }
+      );
+      updateList(prev => applyDragReorder(prev, rows));
+    },
+    [updateList]
+  );
+
+  const renderDragRow = useCallback(
+    ({ item: row, drag, isActive }: RenderItemParams<DragRow>) => {
+      if (row.rowType === 'header') {
+        return (
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle} numberOfLines={1}>{row.title}</Text>
+            <Text style={styles.sectionCount}>{row.count}</Text>
+            {row.headingId !== null && (
+              <TouchableOpacity
+                style={styles.sectionMenuBtn}
+                onPress={() => {
+                  const heading = headings.find(h => h.id === row.headingId);
+                  if (heading) setHeadingMenu(heading);
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Options for ${row.title}`}
+              >
+                <Text style={styles.sectionMenuBtnText}>⋯</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        );
+      }
+
+      return (
+        <PackingItemRow
+          item={row.item}
+          onToggle={() => toggleItem(row.item.id)}
+          onLongPress={() => setActionItem(row.item)}
+          onDragHandleLongPress={drag}
+          isDragActive={isActive}
+        />
+      );
+    },
+    [headings, styles, toggleItem]
+  );
+
   // Nothing until the first read lands, or the empty state flashes up on every
   // visit before the saved list arrives.
   if (!listsLoaded) return <View style={styles.container} />;
@@ -245,98 +349,76 @@ export function TripPackingTab({
 
   return (
     <View style={styles.container}>
-      <Animated.ScrollView
+      <DraggableFlatList
+        data={dragRows}
+        keyExtractor={row => row.key}
+        renderItem={renderDragRow}
+        onDragEnd={({ data }) => handleDragEnd(data)}
+        activationDistance={12}
+        containerStyle={styles.dragContainer}
         contentContainerStyle={[styles.scroll, { paddingTop: contentPaddingTop + spacing.lg }]}
         onScroll={onScroll}
         scrollEventThrottle={16}
-      >
-        <View style={styles.progressHeader}>
-          <Text style={styles.progressTitle}>Packing List</Text>
-          <Text style={styles.progressCount}>
-            {progress.packed} / {progress.total} packed
-          </Text>
-        </View>
+        ListHeaderComponent={
+          <>
+            <View style={styles.progressHeader}>
+              <Text style={styles.progressTitle}>Packing List</Text>
+              <Text style={styles.progressCount}>
+                {progress.packed} / {progress.total} packed
+              </Text>
+            </View>
 
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${progress.ratio * 100}%` }]} />
-        </View>
+            <View style={styles.track}>
+              <View style={[styles.fill, { width: `${progress.ratio * 100}%` }]} />
+            </View>
 
-        {updates.map(update => (
-          <View key={update.subList.id} style={styles.banner}>
-            <Text style={styles.bannerText} numberOfLines={2}>
-              ↻ {update.subList.name} has been updated
-            </Text>
-            <TouchableOpacity
-              style={styles.reviewBtn}
-              onPress={() => setDiffTarget(update)}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={`Review updates to ${update.subList.name}`}
-            >
-              <Text style={styles.reviewBtnText}>Review</Text>
-            </TouchableOpacity>
-          </View>
-        ))}
-
-        {items.length === 0 ? (
-          <Text style={styles.blankList}>
-            Nothing on the list yet. Add items below, or pull in a sub-list you've
-            already built.
-          </Text>
-        ) : (
-          sections.map(section => {
-            // A heading-free list still reads as one plain run of items — the
-            // "Unsorted" label only earns its place once something else on the
-            // trip actually has a heading to sit apart from.
-            const showHeader = section.headingId !== null || headings.length > 0;
-            const firstCheckedIndex = section.data.findIndex(i => i.isChecked);
-
-            return (
-              <View key={section.key} style={styles.section}>
-                {showHeader && (
-                  <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle} numberOfLines={1}>
-                      {section.title}
-                    </Text>
-                    <Text style={styles.sectionCount}>{section.data.length}</Text>
-                    {section.headingId !== null && (
-                      <TouchableOpacity
-                        style={styles.sectionMenuBtn}
-                        onPress={() => {
-                          const heading = headings.find(h => h.id === section.headingId);
-                          if (heading) setHeadingMenu(heading);
-                        }}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Options for ${section.title}`}
-                      >
-                        <Text style={styles.sectionMenuBtnText}>⋯</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                )}
-
-                {section.data.map((item, index) => (
-                  <View key={item.id}>
-                    {index === firstCheckedIndex && (
-                      <View style={styles.divider}>
-                        <View style={styles.dividerLine} />
-                        <Text style={styles.dividerLabel}>Packed</Text>
-                        <View style={styles.dividerLine} />
-                      </View>
-                    )}
-                    <PackingItemRow
-                      item={item}
-                      onToggle={() => toggleItem(item.id)}
-                      onLongPress={() => setActionItem(item)}
-                    />
-                  </View>
-                ))}
+            {updates.map(update => (
+              <View key={update.subList.id} style={styles.banner}>
+                <Text style={styles.bannerText} numberOfLines={2}>
+                  ↻ {update.subList.name} has been updated
+                </Text>
+                <TouchableOpacity
+                  style={styles.reviewBtn}
+                  onPress={() => setDiffTarget(update)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Review updates to ${update.subList.name}`}
+                >
+                  <Text style={styles.reviewBtnText}>Review</Text>
+                </TouchableOpacity>
               </View>
-            );
-          })
-        )}
-      </Animated.ScrollView>
+            ))}
+          </>
+        }
+        ListEmptyComponent={
+          items.length === 0 ? (
+            <Text style={styles.blankList}>
+              Nothing on the list yet. Add items below, or pull in a sub-list you've
+              already built.
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          packedItems.length > 0 ? (
+            <View style={styles.section}>
+              <View style={styles.divider}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerLabel}>Packed</Text>
+                <View style={styles.dividerLine} />
+              </View>
+              {packedItems.map(item => (
+                <PackingItemRow
+                  key={item.id}
+                  item={item}
+                  onToggle={() => toggleItem(item.id)}
+                  onLongPress={() => setActionItem(item)}
+                  headingLabel={item.headingId ? headingLabelById.get(item.headingId) : undefined}
+                />
+              ))}
+            </View>
+          ) : null
+        }
+      />
 
       {/* Sits on the screen rather than in the scroll, so adding more is always
           one tap away however far down the list you are. Horizontally
@@ -497,6 +579,7 @@ export function TripPackingTab({
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
     container: { flex: 1 },
+    dragContainer: { flex: 1 },
     scroll: { padding: spacing.lg, paddingBottom: spacing.xl },
 
     progressHeader: {
