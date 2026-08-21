@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  Modal, KeyboardAvoidingView, Platform, Pressable, Image,
+  Modal, KeyboardAvoidingView, Platform, Pressable, Image, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -10,6 +10,7 @@ import {
 import { getTransportMeta, TRANSPORT_MODES } from '../../shared/utils/transport';
 import { removeCompanion, unionStopCompanions } from '../../shared/utils/people';
 import { getFlagUrlForCountryCode } from '../../shared/utils/flags';
+import { getNextStopDefaultDate } from '../../shared/utils/tripSpine';
 import { useTheme } from '../../hooks/useTheme';
 import { ColorTokens, radius, spacing } from '../../theme';
 import { DateField } from '../ui/DateField';
@@ -141,11 +142,14 @@ function DayNotesEditor({
  * the finished stop back for the caller to append.
  */
 export function StopFormSheet({
-  cities, people, tripPersonIds, place, onSave, onClose,
+  cities, people, tripPersonIds, previousStopEnd, place, onSave, onClose,
 }: {
   cities: CityMark[];
   people: Person[];
   tripPersonIds: string[];
+  /** yyyy-mm-dd the trip's last stop ended on, so a new stop's calendar opens
+   *  where the previous one left off instead of on today's month. */
+  previousStopEnd?: string;
   /** Omit to add a new stop; pass one to edit it in place. */
   place?: TripPlace;
   onSave: (place: TripPlace) => void;
@@ -167,6 +171,7 @@ export function StopFormSheet({
             cities={cities}
             people={people}
             tripPersonIds={tripPersonIds}
+            previousStopEnd={previousStopEnd}
             place={place}
             onSave={onSave}
             onCancel={onClose}
@@ -178,12 +183,16 @@ export function StopFormSheet({
 }
 
 function PlaceEditor({
-  cities, people, tripPersonIds, place, onSave, onCancel,
+  cities, people, tripPersonIds, previousStopEnd, place, onSave, onCancel,
 }: {
   cities: CityMark[];
   people: Person[];
-  /** The trip's current "who came along" list, used to default who was at a new stop. */
+  /** The trip's current "who came along" list — the fallback for an existing
+   *  stop whose own companions were never narrowed down from it. */
   tripPersonIds: string[];
+  /** yyyy-mm-dd the trip's last stop ended on, so a new stop's calendar opens
+   *  where the previous one left off instead of on today's month. */
+  previousStopEnd?: string;
   /** Omit to add a new stop; pass one to edit it in place. */
   place?: TripPlace;
   onSave: (place: TripPlace) => void;
@@ -211,7 +220,13 @@ function PlaceEditor({
   const [leaveDate, setLeaveDate] = useState(place?.leaveDate ?? '');
   const [transportMode, setTransportMode] = useState<TransportMode>(place?.transportMode ?? '');
   const [notes, setNotes] = useState(place?.notes ?? '');
-  const [personIds, setPersonIds] = useState<string[]>(place?.personIds ?? tripPersonIds);
+  // A new stop starts with nobody tagged — pre-checking everyone on the trip
+  // reads as "confirmed present" for people who may not have been at this
+  // particular stop. Editing an existing stop still falls back to the trip's
+  // full list when its own personIds was never narrowed down, per TripPlace.
+  const [personIds, setPersonIds] = useState<string[]>(
+    place ? place.personIds ?? tripPersonIds : []
+  );
   const [days, setDays] = useState<TripDayEntry[]>(place?.days ?? []);
   const [photos, setPhotos] = useState<string[]>(place?.photos ?? []);
   const [pickingCountry, setPickingCountry] = useState(false);
@@ -381,6 +396,12 @@ function PlaceEditor({
               label="Arrived (optional)"
               value={date}
               onChange={setDate}
+              // A new stop most likely picks up where the last one left off, so
+              // the calendar opens on that month instead of today's — for a trip
+              // planned months out that's the difference between one tap and a
+              // dozen presses of the next-month chevron. Editing an existing
+              // stop has no "previous" to open on, so it keeps today's month.
+              defaultMonth={place ? undefined : previousStopEnd}
             />
           </View>
           <View style={styles.dateCol}>
@@ -604,10 +625,59 @@ export function TripFormSheet({ trip, people, cities, onSave, onClose }: TripFor
   };
 
   const placeEditorOpen = isAddingPlace || editingPlaceIndex !== null;
+  const previousStopEnd = getNextStopDefaultDate(places, startDate);
+
+  // Captured once, on mount, as what "unedited" looks like — an empty trip for
+  // a new one, or the trip as it was opened for an edit. Comparing against a
+  // live copy of the props would just track itself as never having changed.
+  const initialSnapshot = useRef({
+    name: trip?.name ?? '',
+    startDate: trip?.startDate ?? '',
+    endDate: trip?.endDate ?? '',
+    notes: trip?.notes ?? '',
+    places: trip?.places ?? [],
+    personIds: trip?.personIds ?? [],
+  }).current;
+
+  const hasUnsavedChanges =
+    name !== initialSnapshot.name ||
+    startDate !== initialSnapshot.startDate ||
+    endDate !== initialSnapshot.endDate ||
+    notes !== initialSnapshot.notes ||
+    JSON.stringify(places) !== JSON.stringify(initialSnapshot.places) ||
+    JSON.stringify(personIds) !== JSON.stringify(initialSnapshot.personIds);
+
+  /** Closing without saving loses real work silently, so it's confirmed first
+   *  whenever there's something to lose — a blank form or an untouched edit
+   *  can close straight away. */
+  const requestClose = () => {
+    if (!hasUnsavedChanges) {
+      onClose();
+      return;
+    }
+    Alert.alert(
+      isEditing ? 'Discard changes?' : 'Discard this trip?',
+      isEditing
+        ? 'Your edits to this trip have not been saved.'
+        : 'This trip has not been saved and will be lost.',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onClose },
+      ]
+    );
+  };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={formStyles.backdrop} onPress={onClose} />
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      onRequestClose={placeEditorOpen ? handleCancelPlace : requestClose}
+    >
+      <Pressable
+        style={formStyles.backdrop}
+        onPress={placeEditorOpen ? handleCancelPlace : requestClose}
+      />
 
       {/* box-none so taps on the empty area above the sheet reach the backdrop */}
       <KeyboardAvoidingView
@@ -621,13 +691,14 @@ export function TripFormSheet({ trip, people, cities, onSave, onClose }: TripFor
               cities={cities}
               people={people}
               tripPersonIds={personIds}
+              previousStopEnd={previousStopEnd}
               place={editingPlaceIndex !== null ? places[editingPlaceIndex] : undefined}
               onSave={handleSavePlace}
               onCancel={handleCancelPlace}
             />
           ) : (
             <>
-              <SheetHeader title={isEditing ? 'Edit Trip' : 'New Trip'} onClose={onClose} />
+              <SheetHeader title={isEditing ? 'Edit Trip' : 'New Trip'} onClose={requestClose} />
 
               <ScrollView
                 style={formStyles.body}

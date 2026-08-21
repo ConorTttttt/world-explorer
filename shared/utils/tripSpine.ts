@@ -227,3 +227,16 @@ export function formatStopDates(from: string, to: string): string {
 export function formatStopDays(from: number, to: number): string {
   return from === to ? `Day ${from}` : `Day ${from}–${to}`;
 }
+
+/**
+ * Where a new stop's arrival calendar should open. New stops are always
+ * appended, so it's the last stop's leave date (or its arrival date, lacking
+ * one) — same as `previousStopEnd` elsewhere. The very first stop has no
+ * previous one to go by, so it falls back to the trip's own start date
+ * instead of leaving the calendar to open on today's month.
+ */
+export function getNextStopDefaultDate(places: TripPlace[], startDate: string): string | undefined {
+  const last = places[places.length - 1];
+  if (last) return last.leaveDate?.trim() || last.date?.trim() || undefined;
+  return startDate.trim() || undefined;
+}

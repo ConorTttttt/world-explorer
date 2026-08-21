@@ -217,7 +217,10 @@ export function TripStatsTab({ trip, onScroll, contentPaddingTop = 0 }: TripStat
             <View key={`${city.label}-${i}`} style={styles.row}>
               <Text style={styles.rowIcon}>📍</Text>
               <Text style={styles.rowLabel} numberOfLines={1}>{city.label}</Text>
-              <Text style={styles.rowMeta} numberOfLines={1}>{city.countryName}</Text>
+              <Text style={styles.rowMeta} numberOfLines={1}>
+                {city.countryName}
+                {city.days !== null ? ` · ${city.days} ${city.days === 1 ? 'day' : 'days'}` : ''}
+              </Text>
             </View>
           ))}
         </Section>

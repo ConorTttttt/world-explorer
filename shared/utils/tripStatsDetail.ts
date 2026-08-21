@@ -44,6 +44,8 @@ export interface CityStat {
   countryName: string;
   /** yyyy-mm-dd, or null when the stop was never dated. */
   date: string | null;
+  /** Days spent at this stop, or null when it was never dated. */
+  days: number | null;
 }
 
 export interface TransportStat {
@@ -101,47 +103,65 @@ function getOverviewDays(trip: Trip, today: string): number {
 const MAX_ALLOCATED_DAYS = 3660;
 
 /**
- * Days per country, assigning each calendar day to whichever stop was most
- * recently reached on or before it.
+ * Days spent at each dated stop, keyed by its index in `trip.places`.
  *
- * Counting a country's own stops instead would double-count: two stops on the
- * same day are one day travelled, and a country revisited later in the trip
- * would have its middle stretch counted twice. Allocating whole days keeps the
- * totals disjoint, so they sum to the trip's dated span and the bars add up.
+ * A stop's span runs from its arrival date up to an explicit leave date, or
+ * otherwise to the day before the next dated stop's arrival — the same rule
+ * getTripSpine uses to size the timeline's day ranges, so the two views of a
+ * trip never disagree. The last dated stop runs to the trip's end date, or to
+ * today for one still under way. Spans are disjoint by construction, so
+ * summing them per country can't double-count a day, and a stop the traveller
+ * left early doesn't go on donating its empty days to the country they left.
  */
-function allocateDaysByCountry(trip: Trip, today: string): Map<string, number> {
+function allocateDaysByStop(trip: Trip, today: string): Map<number, number> {
   const dated = trip.places
-    .map(place => ({ place, ms: toUtcMs(place.date) }))
-    .filter((entry): entry is { place: TripPlace; ms: number } => entry.ms !== null)
+    .map((place, index) => ({ place, index, ms: toUtcMs(place.date) }))
+    .filter(
+      (entry): entry is { place: TripPlace; index: number; ms: number } => entry.ms !== null
+    )
     .sort((a, b) => a.ms - b.ms);
 
-  const out = new Map<string, number>();
+  const out = new Map<number, number>();
   if (dated.length === 0) return out;
 
-  const start = dated[0].ms;
+  const tripEndMs = toUtcMs(trip.endDate);
+  const isActive = getTripStatus(trip, today) === 'active';
+  const todayMs = toUtcMs(today);
 
-  // The run ends at whichever comes last: the final stop, the trip's end date,
-  // or today for a trip still under way.
-  let end = dated[dated.length - 1].ms;
-  const tripEnd = toUtcMs(trip.endDate);
-  if (tripEnd !== null) {
-    end = Math.max(end, tripEnd);
-  } else if (getTripStatus(trip, today) === 'active') {
-    const now = toUtcMs(today);
-    if (now !== null) end = Math.max(end, now);
-  }
+  dated.forEach((entry, i) => {
+    const next = dated[i + 1];
+    const leave = entry.place.leaveDate?.trim();
+    const leaveMs = leave && DATE_RE.test(leave) ? toUtcMs(leave) : null;
 
-  end = Math.min(end, start + MAX_ALLOCATED_DAYS * MS_PER_DAY);
+    let toMs: number;
+    if (leaveMs !== null && leaveMs >= entry.ms) {
+      toMs = leaveMs;
+    } else if (next) {
+      toMs = next.ms - MS_PER_DAY;
+      // Two stops dated the same day: the earlier one doesn't get a negative span.
+      if (toMs < entry.ms) toMs = entry.ms;
+    } else if (tripEndMs !== null && tripEndMs >= entry.ms) {
+      toMs = tripEndMs;
+    } else if (isActive && todayMs !== null && todayMs >= entry.ms) {
+      toMs = todayMs;
+    } else {
+      toMs = entry.ms;
+    }
 
-  let index = 0;
-  for (let day = start; day <= end; day += MS_PER_DAY) {
-    // Walk forward to the last stop reached by this day. Monotonic across the
-    // whole loop, so the pass stays linear rather than re-scanning each day.
-    while (index + 1 < dated.length && dated[index + 1].ms <= day) index++;
-    const code = dated[index].place.countryCode;
-    if (code) out.set(code, (out.get(code) ?? 0) + 1);
-  }
+    toMs = Math.min(toMs, entry.ms + MAX_ALLOCATED_DAYS * MS_PER_DAY);
+    out.set(entry.index, Math.round((toMs - entry.ms) / MS_PER_DAY) + 1);
+  });
 
+  return out;
+}
+
+/** Days per country: each dated stop's span, credited to its own country. */
+function allocateDaysByCountry(trip: Trip, daysByStop: Map<number, number>): Map<string, number> {
+  const out = new Map<string, number>();
+  daysByStop.forEach((days, index) => {
+    const code = trip.places[index]?.countryCode;
+    if (code) out.set(code, (out.get(code) ?? 0) + days);
+  });
   return out;
 }
 
@@ -158,7 +178,8 @@ export function getTripStatsDetail(
   trip: Trip,
   today: string = todayString()
 ): TripStatsDetail {
-  const daysByCountry = allocateDaysByCountry(trip, today);
+  const daysByStop = allocateDaysByStop(trip, today);
+  const daysByCountry = allocateDaysByCountry(trip, daysByStop);
 
   // One entry per country, carrying the earliest date seen there so the list
   // can run in the order the trip reaches them.
@@ -201,11 +222,13 @@ export function getTripStatsDetail(
     });
 
   const cities: CityStat[] = trip.places
-    .filter(place => place.type === 'city')
-    .map(place => ({
+    .map((place, index) => ({ place, index }))
+    .filter(entry => entry.place.type === 'city')
+    .map(({ place, index }) => ({
       label: place.label,
       countryName: place.countryName,
       date: place.date?.trim() || null,
+      days: daysByStop.get(index) ?? null,
     }))
     .sort((a, b) => byDateThenOrder(a.date, b.date));
 

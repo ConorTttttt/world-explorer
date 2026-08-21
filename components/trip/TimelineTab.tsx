@@ -32,6 +32,8 @@ interface TimelineTabProps {
   onOpenPacking: () => void;
   onEditTrip: () => void;
   onAddStop: () => void;
+  /** Long-press on a stop opens its full editor — dates, transport, companions. */
+  onEditStop: (index: number) => void;
   onEditJournal: (index: number) => void;
   onSelectPerson: (personId: string) => void;
   onScroll?: (...args: unknown[]) => void;
@@ -88,11 +90,13 @@ function TransportConnector({ place, styles }: { place: TripPlace; styles: Style
 }
 
 function StopCard({
-  stop, companions, isCompleted, onEditJournal, onSelectPerson, styles, colors,
+  stop, companions, isCompleted, onEdit, onEditJournal, onSelectPerson, styles, colors,
 }: {
   stop: SpineStop;
   companions: Person[];
   isCompleted: boolean;
+  /** Long-press on the stop's title opens the full stop editor. */
+  onEdit: () => void;
   onEditJournal: () => void;
   onSelectPerson: (personId: string) => void;
   styles: Styles;
@@ -133,7 +137,18 @@ function StopCard({
       <View style={styles.card}>
         {!!when && <Text style={styles.when}>{when}</Text>}
 
-        <View style={styles.titleRow}>
+        {/* Long-press opens the full stop editor — dates, transport, companions
+            and photos all live there, and the title is the one part of the
+            card with no tap behaviour of its own to conflict with. */}
+        <TouchableOpacity
+          style={styles.titleRow}
+          onLongPress={onEdit}
+          delayLongPress={400}
+          activeOpacity={0.6}
+          accessibilityRole="button"
+          accessibilityLabel={`${place.label}, edit stop`}
+          accessibilityHint="Long press to edit this stop's dates, transport and companions"
+        >
           {flagUrl ? (
             <Image
               source={{ uri: flagUrl }}
@@ -145,7 +160,7 @@ function StopCard({
             <Text style={styles.titleIcon}>📍</Text>
           )}
           <Text style={styles.title} numberOfLines={2}>{place.label}</Text>
-        </View>
+        </TouchableOpacity>
 
         <StopWeather
           lat={place.lat}
@@ -242,7 +257,7 @@ function StopCard({
  */
 export function TimelineTab({
   trip, people, tripStatus, packingItems, daysToDeparture, isCompleted,
-  onOpenPacking, onEditTrip, onAddStop, onEditJournal, onSelectPerson,
+  onOpenPacking, onEditTrip, onAddStop, onEditStop, onEditJournal, onSelectPerson,
   onScroll, stickyOffset = 0, contentPaddingTop = 0,
 }: TimelineTabProps) {
   const { colors } = useTheme();
@@ -316,6 +331,7 @@ export function TimelineTab({
                 stop={stop}
                 companions={companionsFor(stop.place)}
                 isCompleted={isCompleted}
+                onEdit={() => onEditStop(stop.index)}
                 onEditJournal={() => onEditJournal(stop.index)}
                 onSelectPerson={onSelectPerson}
                 styles={styles}

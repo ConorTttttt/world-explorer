@@ -28,6 +28,7 @@ import { daysUntil } from '../../shared/utils/dates';
 import { findTripPackingList } from '../../shared/utils/packing';
 import { unionStopCompanions } from '../../shared/utils/people';
 import { discardCover, persistCover, pickRawCoverPhoto } from '../../shared/utils/tripCover';
+import { getNextStopDefaultDate } from '../../shared/utils/tripSpine';
 import { getTripStatus, todayString } from '../../shared/utils/tripStatus';
 import { ColorTokens, fonts, gradientColors, radius, spacing } from '../../theme';
 
@@ -81,6 +82,8 @@ export default function TripDetailScreen() {
    */
   const [importMode, setImportMode] = useState<'scan' | 'paste' | null>(null);
   const [addingStop, setAddingStop] = useState(false);
+  /** Index into trip.places of the stop being edited from a long-press, if any. */
+  const [editingStopIndex, setEditingStopIndex] = useState<number | null>(null);
   // The just-picked, not-yet-cropped cover photo. Its presence is what puts
   // the crop sheet on screen.
   const [croppingCover, setCroppingCover] = useState<string | null>(null);
@@ -167,6 +170,28 @@ export default function TripDetailScreen() {
       )
     );
     setAddingStop(false);
+  };
+
+  /**
+   * Replaces one stop in place, from the long-press editor. Same companion
+   * union as adding a stop — tagging someone here should still keep them on
+   * the trip's own list.
+   */
+  const handleEditStop = (place: TripPlace) => {
+    if (editingStopIndex === null) return;
+    const index = editingStopIndex;
+    setTrips(prev =>
+      prev.map(t =>
+        t.id === id
+          ? {
+              ...t,
+              places: t.places.map((p, i) => (i === index ? place : p)),
+              personIds: unionStopCompanions(t.personIds, [place]),
+            }
+          : t
+      )
+    );
+    setEditingStopIndex(null);
   };
 
   const applyCoverAction = async (key: string) => {
@@ -309,6 +334,7 @@ export default function TripDetailScreen() {
             onOpenPacking={() => switchTab('packing')}
             onEditTrip={() => setIsEditingTrip(true)}
             onAddStop={() => setAddingStop(true)}
+            onEditStop={setEditingStopIndex}
             onEditJournal={setJournalIndex}
             onSelectPerson={personId =>
               router.navigate({ pathname: '/contacts', params: { personId } })
@@ -468,13 +494,24 @@ export default function TripDetailScreen() {
           />
         )}
 
-        {addingStop && !!trip && (
+        {(addingStop || editingStopIndex !== null) && !!trip && (
           <StopFormSheet
             people={people}
             cities={cities}
             tripPersonIds={trip.personIds}
-            onSave={handleAddStop}
-            onClose={() => setAddingStop(false)}
+            // Only a brand-new stop needs a calendar default — an existing
+            // one already has its own dates to show.
+            previousStopEnd={
+              editingStopIndex === null
+                ? getNextStopDefaultDate(trip.places, trip.startDate)
+                : undefined
+            }
+            place={editingStopIndex !== null ? trip.places[editingStopIndex] : undefined}
+            onSave={editingStopIndex !== null ? handleEditStop : handleAddStop}
+            onClose={() => {
+              setAddingStop(false);
+              setEditingStopIndex(null);
+            }}
           />
         )}
 
