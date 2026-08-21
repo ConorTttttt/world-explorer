@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  Modal, KeyboardAvoidingView, Platform, Pressable,
+  Modal, KeyboardAvoidingView, Platform, Pressable, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Country, Person } from '../../shared/types';
+import { CityEntry, Country, Person } from '../../shared/types';
 import { getCountryOptions } from '../../shared/utils/countries';
 import { useTheme } from '../../hooks/useTheme';
 import { ColorTokens, radius, spacing } from '../../theme';
@@ -78,6 +78,67 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
 
   const canSave = name.trim().length > 0;
 
+  // Picking a suggested city carries its country along, so a city typed
+  // before the country field is touched fills that in too — as long as the
+  // country isn't already set to something else, which the city suggestions
+  // are themselves restricted to once it is.
+  const handleSelectMetCity = (c: CityEntry) => {
+    if (!metCountry) {
+      const country = getCountryOptions().find(opt => opt.code === c.countryCode);
+      if (country) setMetCountry(country);
+    }
+  };
+
+  const handleSelectLivesInCity = (c: CityEntry) => {
+    if (!livesInCountry) {
+      const country = getCountryOptions().find(opt => opt.code === c.countryCode);
+      if (country) setLivesInCountry(country);
+    }
+  };
+
+  // Captured once, on mount, as what "unedited" looks like — a blank contact
+  // for a new one, or the contact as it was opened for an edit.
+  const initialSnapshot = useRef({
+    name: person?.name ?? '',
+    city: person?.city ?? '',
+    nationality: person?.nationality ?? '',
+    livesInCity: person?.livesInCity ?? '',
+    livesInCountry: person?.livesInCountry ?? '',
+    notes: person?.notes ?? '',
+    birthday: person?.birthday ?? '',
+    metCountryCode: person?.countryCode ?? '',
+  }).current;
+
+  const hasUnsavedChanges =
+    name !== initialSnapshot.name ||
+    city !== initialSnapshot.city ||
+    nationality !== initialSnapshot.nationality ||
+    livesInCity !== initialSnapshot.livesInCity ||
+    (livesInCountry?.name ?? '') !== initialSnapshot.livesInCountry ||
+    notes !== initialSnapshot.notes ||
+    birthday !== initialSnapshot.birthday ||
+    (metCountry?.code ?? '') !== initialSnapshot.metCountryCode;
+
+  /** Closing without saving loses real work silently, so it's confirmed first
+   *  whenever there's something to lose — a blank form or an untouched edit
+   *  can close straight away. */
+  const requestClose = () => {
+    if (!hasUnsavedChanges) {
+      onClose();
+      return;
+    }
+    Alert.alert(
+      isEditing ? 'Discard changes?' : 'Discard this contact?',
+      isEditing
+        ? 'Your edits to this contact have not been saved.'
+        : 'This contact has not been saved and will be lost.',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onClose },
+      ]
+    );
+  };
+
   const handleSave = () => {
     if (!canSave) return;
     onSave({
@@ -108,8 +169,8 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={formStyles.backdrop} onPress={onClose} />
+    <Modal visible transparent animationType="slide" onRequestClose={requestClose}>
+      <Pressable style={formStyles.backdrop} onPress={requestClose} />
 
       {/* box-none so taps on the empty area above the sheet reach the backdrop */}
       <KeyboardAvoidingView
@@ -125,7 +186,7 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
             />
           ) : (
             <>
-              <SheetHeader title={isEditing ? 'Edit Contact' : 'New Contact'} onClose={onClose} />
+              <SheetHeader title={isEditing ? 'Edit Contact' : 'New Contact'} onClose={requestClose} />
 
               <ScrollView
                 style={formStyles.body}
@@ -179,6 +240,8 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
                   value={city}
                   onChangeText={setCity}
                   placeholder="e.g. Lisbon"
+                  countryCode={metCountry?.code}
+                  onSelectCity={handleSelectMetCity}
                 />
 
                 <Text style={formStyles.sectionLabel}>About them</Text>
@@ -200,6 +263,8 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
                   value={livesInCity}
                   onChangeText={setLivesInCity}
                   placeholder="e.g. São Paulo"
+                  countryCode={livesInCountry?.code}
+                  onSelectCity={handleSelectLivesInCity}
                 />
                 <Field
                   label="Notes"

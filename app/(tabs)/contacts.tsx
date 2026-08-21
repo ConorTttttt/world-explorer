@@ -30,8 +30,9 @@ import {
 } from '../../shared/utils/contactFilters';
 import { ColorTokens, spacing, radius } from '../../theme';
 
-function ContactCard({ person, trips, onPress, index = 0, styles }: {
-  person: Person; trips: Trip[]; onPress: () => void; index?: number; styles: ReturnType<typeof createStyles>;
+function ContactCard({ person, trips, onPress, onLongPress, index = 0, styles }: {
+  person: Person; trips: Trip[]; onPress: () => void; onLongPress: () => void;
+  index?: number; styles: ReturnType<typeof createStyles>;
 }) {
   const sharedCountries = groupSharedPlacesByCountry(
     getSharedPlacesWithPerson(person.id, trips)
@@ -57,9 +58,12 @@ function ContactCard({ person, trips, onPress, index = 0, styles }: {
       <TouchableOpacity
         style={styles.card}
         onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={400}
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel={`Open ${person.name}`}
+        accessibilityHint="Long press to edit this contact"
       >
         <View style={styles.cardRow}>
           <View style={styles.avatar}>
@@ -293,6 +297,7 @@ export default function ContactsScreen() {
             person={item}
             trips={trips}
             onPress={() => setOpenPersonId(item.id)}
+            onLongPress={() => setEditingPersonId(item.id)}
             index={index}
             styles={styles}
           />

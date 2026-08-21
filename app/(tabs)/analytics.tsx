@@ -122,6 +122,9 @@ export default function AnalyticsScreen() {
   const [selectedFlag, setSelectedFlag] = useState<FlagSelection | null>(null);
   const [showCountriesPercentage, setShowCountriesPercentage] = useState(false);
   const [regionPercentages, setRegionPercentages] = useState<Record<string, boolean>>({});
+  /** Trophy wall mode: each country's own visited/want status, or which ones
+   *  have a contact living there. */
+  const [trophyMode, setTrophyMode] = useState<'visited' | 'contacts'>('visited');
 
   // Trips fill their countries in automatically; anything set by hand wins.
   // Every read below goes through this, but writes still target the raw map.
@@ -142,6 +145,26 @@ export default function AnalyticsScreen() {
 
   const sortedCountries = [...geoData.features].sort((a, b) =>
     getCountryName(a).localeCompare(getCountryName(b))
+  );
+
+  // livesInCountry is free-typed against the same country list, same as
+  // CountryDetailSheet's own contacts lookup — matched case-insensitively
+  // rather than by code, since that's the only form a Person carries it in.
+  const contactCountryNames = useMemo(
+    () =>
+      new Set(
+        people
+          .map(p => p.livesInCountry.trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    [people]
+  );
+  const contactCountryCount = useMemo(
+    () =>
+      geoData.features.filter(f =>
+        contactCountryNames.has(getCountryName(f).trim().toLowerCase())
+      ).length,
+    [contactCountryNames]
   );
 
   const wantCountries: CountryListEntry[] = useMemo(
@@ -277,22 +300,48 @@ export default function AnalyticsScreen() {
         <View style={styles.section}>
           <View style={styles.trophyHeader}>
             <Text style={styles.sectionLabel}>
-              Unlocked Passports · {visited}/{geoData.features.length}
+              {trophyMode === 'contacts'
+                ? `Contacts Abroad · ${contactCountryCount}/${geoData.features.length}`
+                : `Unlocked Passports · ${visited}/${geoData.features.length}`}
             </Text>
 
-            {/* Not advertised anywhere else — the trophy wall is the one place
-                someone is already looking at every flag in the world, which
-                makes it the right door for a guessing game. */}
-            <TouchableOpacity
-              style={styles.playBtn}
-              onPress={() => router.push('/game')}
-              activeOpacity={0.7}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel="Play the geography game"
-            >
-              <Text style={styles.playBtnText}>▶</Text>
-            </TouchableOpacity>
+            <View style={styles.trophyActions}>
+              <TouchableOpacity
+                style={[styles.modeBtn, trophyMode === 'contacts' && styles.modeBtnActive]}
+                onPress={() =>
+                  setTrophyMode(previous => (previous === 'contacts' ? 'visited' : 'contacts'))
+                }
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: trophyMode === 'contacts' }}
+                accessibilityLabel={
+                  trophyMode === 'contacts'
+                    ? 'Showing where contacts live. Switch back to visited countries.'
+                    : 'Show where contacts live instead of visited countries.'
+                }
+              >
+                <Ionicons
+                  name="people"
+                  size={13}
+                  color={trophyMode === 'contacts' ? colors.contacts : colors.textMuted}
+                />
+              </TouchableOpacity>
+
+              {/* Not advertised anywhere else — the trophy wall is the one place
+                  someone is already looking at every flag in the world, which
+                  makes it the right door for a guessing game. */}
+              <TouchableOpacity
+                style={styles.playBtn}
+                onPress={() => router.push('/game')}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Play the geography game"
+              >
+                <Text style={styles.playBtnText}>▶</Text>
+              </TouchableOpacity>
+            </View>
           </View>
           <View style={styles.flagGrid}>
             {sortedCountries.map(f => {
@@ -301,20 +350,30 @@ export default function AnalyticsScreen() {
               const status = effective[code] ?? 'none';
               const isVisited = status === 'visited';
               const isWant = status === 'want';
+              const hasContact = contactCountryNames.has(name.trim().toLowerCase());
               const flagUrl = getFlagUrl(getFlagCode(f), 'w40');
+              const borderColor =
+                trophyMode === 'contacts'
+                  ? hasContact ? colors.contacts : colors.hairline
+                  : isVisited ? colors.visited : isWant ? colors.want : colors.hairline;
+              const isLocked = trophyMode === 'contacts' ? !hasContact : status === 'none';
+              const label =
+                trophyMode === 'contacts'
+                  ? `${name}: ${hasContact ? 'a contact lives here' : 'no contacts here'}`
+                  : `${name}: ${status === 'none' ? 'not visited' : status}`;
               return (
                 <TouchableOpacity
                   key={code}
                   style={[
                     styles.flagBadge,
-                    { borderColor: isVisited ? colors.visited : isWant ? colors.want : colors.hairline },
-                    status === 'none' && styles.flagBadgeLocked,
+                    { borderColor },
+                    isLocked && styles.flagBadgeLocked,
                   ]}
                   onPress={() => setSelectedFlag({ code, name, flagUrl })}
                   activeOpacity={0.7}
                   hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                   accessibilityRole="button"
-                  accessibilityLabel={`${name}: ${status === 'none' ? 'not visited' : status}`}
+                  accessibilityLabel={label}
                 >
                   {flagUrl ? (
                     <Image
@@ -443,6 +502,24 @@ function createStyles(colors: ColorTokens) {
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.md,
+    },
+    trophyActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    // Toggles the trophy wall to highlight where contacts live instead of
+    // visited/want status.
+    modeBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.glassLight,
+      borderWidth: 0.5,
+      borderColor: colors.glassBorder,
+      marginBottom: spacing.md,
+    },
+    modeBtnActive: {
+      backgroundColor: colors.contactsTint,
+      borderColor: colors.contacts,
     },
     // Small and unlabelled on purpose: a discreet way in, not a banner.
     playBtn: {

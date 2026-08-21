@@ -85,13 +85,28 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
       );
 
       // The picker sets the currency totals are reported in, not just the
-      // budget's. Expenses already logged keep the converted figure they were
-      // saved with — re-converting history would need every day's old rate.
-      if (currency !== homeCurrency) setSettings(prev => ({ ...prev, homeCurrency: currency }));
+      // budget's.
+      if (currency !== homeCurrency) {
+        setSettings(prev => ({ ...prev, homeCurrency: currency }));
+
+        // Every logged expense's amountHome was converted against the old
+        // currency, so "Spent" would otherwise keep showing that stale figure
+        // under the new currency's label. Clearing it hands the expense back
+        // to useExpenseConversion, which re-derives it at this transaction's
+        // own day's rate — the same path an imported expense's first
+        // conversion already goes through.
+        setExpenses(prev =>
+          prev.map(expense =>
+            expense.homeCurrency === currency
+              ? expense
+              : { ...expense, amountHome: null, homeCurrency: currency, exchangeRate: null }
+          )
+        );
+      }
 
       setEditingBudget(false);
     },
-    [homeCurrency, setSettings, setTrips, trip.id]
+    [homeCurrency, setExpenses, setSettings, setTrips, trip.id]
   );
 
   /**

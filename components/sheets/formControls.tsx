@@ -91,7 +91,7 @@ export function Field({
  * lands.
  */
 export function CityField({
-  label, value, onChangeText, placeholder, countryCode,
+  label, value, onChangeText, placeholder, countryCode, onSelectCity,
 }: {
   label: string;
   value: string;
@@ -99,6 +99,10 @@ export function CityField({
   placeholder: string;
   /** Restricts suggestions to one country. Omit to search worldwide. */
   countryCode?: string;
+  /** Fires alongside onChangeText when a suggestion is tapped, carrying the
+   *  full city — including its country — for a caller that wants to fill in
+   *  more than just the name (e.g. the country field, when it's still empty). */
+  onSelectCity?: (city: CityEntry) => void;
 }) {
   const { colors } = useTheme();
   const formStyles = useFormStyles();
@@ -133,6 +137,7 @@ export function CityField({
               style={formStyles.suggestionRow}
               onPress={() => {
                 onChangeText(result.city.name);
+                onSelectCity?.(result.city);
                 setIsFocused(false);
               }}
               activeOpacity={0.7}
