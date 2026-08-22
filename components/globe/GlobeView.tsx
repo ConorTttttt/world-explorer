@@ -1272,6 +1272,18 @@ function buildGlobeHTML(
       arc.dashLength = 0.01;
       arc.dashGap = 1;
       arc.dashAnimate = 0;
+      // three-globe anchors a dash pattern to the arc's own *end* coordinate,
+      // not its start — growing dashLength from a speck while shrinking
+      // dashGap the way this reveal does draws outward from endLat/endLng
+      // backwards, not forwards from startLat/startLng. Swapping which
+      // geographic point is which on this one animating copy is what makes
+      // the reveal fill from A towards B instead of B towards A; it has no
+      // lasting effect since dashLength reaches 1 (fully solid, direction no
+      // longer visible) by the time this copy is replaced by renderRoute's
+      // correctly-oriented one at the end of the whole trip animation.
+      var swapLat = arc.startLat, swapLng = arc.startLng;
+      arc.startLat = arc.endLat; arc.startLng = arc.endLng;
+      arc.endLat = swapLat; arc.endLng = swapLng;
       arcs.push(arc);
 
       // The icon starts pinned to A and is walked to B frame by frame in
