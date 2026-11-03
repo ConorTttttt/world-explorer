@@ -410,8 +410,10 @@ export interface Person {
   livesInCountry: string; // country they currently live in
   notes: string;
   emoji: string;
-  /** Local file URI of a profile photo. Falls back to the emoji when unset. */
+  /** Local file URI of a profile photo, which takes priority over other avatars. */
   photoUri?: string;
+  /** Optional bundled travel illustration; older contacts keep their emoji avatar. */
+  avatarId?: string;
   /**
    * The day and month they were born, as `--mm-dd` — ISO 8601's form for a
    * recurring date. No year: you meet someone on the road and learn the day
