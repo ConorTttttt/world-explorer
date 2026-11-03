@@ -212,6 +212,22 @@ export interface ParsedTransaction {
   /** Always positive, in `currency` — the sign is carried by the exclusion flags. */
   amount: number;
   currency: string; // ISO 4217
+  /**
+   * `amount` in the home currency, filled in by convertTransactions() before the
+   * review screen sees the row. Null when no rate could be found — offline, or a
+   * currency the ECB doesn't publish — which the review screen says out loud
+   * rather than importing a figure it had to invent.
+   */
+  amountHome: number | null;
+  homeCurrency: string;
+  /** The rate `amountHome` was derived at, kept so the figure can be explained. */
+  exchangeRate: number | null;
+  /**
+   * Where that rate came from. 'file' is the strongest: Wise states the rate it
+   * actually charged, which beats any daily fixing we could look up. 'api' is a
+   * fresh download, 'cache' one more than a day old, and null no rate at all.
+   */
+  rateSource: 'file' | 'api' | 'cache' | null;
   suggestedCategory: ExpenseCategory;
   /** The bank's own category or type string, kept so the row can explain itself. */
   originalCategory: string;
@@ -221,7 +237,7 @@ export interface ParsedTransaction {
   shouldImport: boolean;
   isDuplicate: boolean;
   duplicateExpenseId: string | null;
-  source: 'monzo' | 'revolut';
+  source: 'monzo' | 'revolut' | 'wise';
 }
 
 /** Which site a confirmation email came from. See detectBookingSource(). */

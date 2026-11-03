@@ -83,6 +83,28 @@ export function ImportTransactionRow({
             {formatAmount(transaction.amount, transaction.currency)}
           </Text>
           <Text style={styles.currency}>{transaction.currency}</Text>
+
+          {/* Only worth a second line when it says something the first didn't —
+              a row already in the home currency converts to itself. */}
+          {transaction.currency !== transaction.homeCurrency &&
+            (transaction.amountHome === null ? (
+              <Text style={styles.noRate} numberOfLines={1}>
+                Rate unavailable
+              </Text>
+            ) : (
+              <>
+                <Text style={styles.converted} numberOfLines={1}>
+                  ≈ {formatAmount(transaction.amountHome, transaction.homeCurrency)}
+                </Text>
+                {/* Wise states the rate it actually charged, fees included, so
+                    that row's figure is exact rather than a daily average. */}
+                {transaction.rateSource === 'file' && (
+                  <Text style={styles.rateBadge} numberOfLines={1}>
+                    📄 Wise rate
+                  </Text>
+                )}
+              </>
+            ))}
         </View>
       </View>
 
@@ -184,9 +206,18 @@ function createStyles(colors: ColorTokens) {
     description: { fontFamily: fonts.body, fontSize: 14, color: colors.textPrimary },
     date: { fontFamily: fonts.body, fontSize: 11, color: colors.textMuted, marginTop: 2 },
 
-    amounts: { alignItems: 'flex-end' },
+    amounts: { alignItems: 'flex-end', maxWidth: 116 },
     amount: { fontFamily: fonts.headingMedium, fontSize: 14, color: colors.textPrimary },
     currency: { fontFamily: fonts.body, fontSize: 11, color: colors.textMuted, marginTop: 2 },
+    converted: { fontFamily: fonts.body, fontSize: 11, color: colors.textMuted, marginTop: 2 },
+    noRate: {
+      fontFamily: fonts.body,
+      fontSize: 11,
+      fontStyle: 'italic',
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    rateBadge: { fontFamily: fonts.bodyMedium, fontSize: 10, color: colors.visited, marginTop: 2 },
 
     duplicate: {
       marginTop: 10,

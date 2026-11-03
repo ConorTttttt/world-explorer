@@ -35,40 +35,59 @@ export const MONZO_CATEGORY_MAP: Record<string, ExpenseCategory> = {
 };
 
 /**
- * Revolut exports carry no category, so the merchant name is all there is to go
- * on. Order matters: the first rule whose keyword appears wins, so the more
- * specific lists sit above the vaguer ones ('market' would otherwise swallow
- * 'supermarket'-ish food merchants).
+ * Revolut and Wise exports carry no category, so the merchant name is all there
+ * is to go on. Order matters: the first rule whose keyword appears wins, so the
+ * more specific lists sit above the vaguer ones ('market' would otherwise
+ * swallow 'supermarket'-ish food merchants, and 'pharmacy' is listed under both
+ * shopping and health — health is the one further down, so shopping wins, which
+ * is right for a Boots run and wrong rarely enough to be worth the simplicity).
  */
-export const REVOLUT_MERCHANT_CATEGORY_HINTS: {
+export const MERCHANT_CATEGORY_HINTS: {
   keywords: string[];
   category: ExpenseCategory;
 }[] = [
   {
-    keywords: ['hotel', 'hostel', 'airbnb', 'booking', 'inn', 'lodge'],
+    keywords: ['hotel', 'hostel', 'airbnb', 'booking', 'inn', 'lodge', 'resort', 'motel'],
     category: 'accommodation',
   },
   {
     keywords: [
-      'restaurant', 'cafe', 'coffee', 'bar', 'pizza', 'burger', 'sushi', 'food',
-      'eat', 'mcdonald', 'starbucks', 'subway',
+      'restaurant', 'cafe', 'coffee', 'bar', 'pub', 'pizza', 'burger', 'sushi',
+      'mcdonald', 'starbucks', 'subway', 'kfc', 'food', 'bistro', 'brasserie',
+      'tavern', 'trattoria', 'ristorante',
     ],
     category: 'food',
   },
   {
     keywords: [
-      'uber', 'bolt', 'taxi', 'train', 'bus', 'metro', 'tram', 'flight',
-      'ryanair', 'easyjet', 'wizz',
+      'uber', 'bolt', 'taxi', 'train', 'bus', 'metro', 'tram', 'tube', 'flight',
+      'ryanair', 'easyjet', 'wizz', 'ba.com', 'british airways', 'national rail',
+      'eurostar', 'ferry', 'parking', 'fuel', 'petrol',
     ],
     category: 'transport',
   },
   {
-    keywords: ['museum', 'gallery', 'theatre', 'cinema', 'tour', 'ticket', 'attraction'],
+    keywords: [
+      'museum', 'gallery', 'theatre', 'cinema', 'tour', 'ticket', 'attraction',
+      'zoo', 'aquarium', 'theme park', 'festival', 'concert', 'sport',
+    ],
     category: 'activities',
   },
-  { keywords: ['zara', 'h&m', 'primark', 'amazon', 'shop', 'store', 'market'], category: 'shopping' },
-  { keywords: ['pharmacy', 'doctor', 'hospital', 'clinic', 'medical'], category: 'health' },
-  { keywords: ['vodafone', 'sim', 'wifi', 'internet', 'data'], category: 'communication' },
+  {
+    keywords: [
+      'zara', 'h&m', 'primark', 'amazon', 'shop', 'store', 'market', 'mall',
+      'ikea', 'boots', 'superdrug', 'pharmacy',
+    ],
+    category: 'shopping',
+  },
+  {
+    keywords: ['pharmacy', 'doctor', 'hospital', 'clinic', 'medical', 'dentist', 'optician'],
+    category: 'health',
+  },
+  {
+    keywords: ['vodafone', 'sim', 'wifi', 'internet', 'data', 'three', 'o2', 'ee', 'giffgaff'],
+    category: 'communication',
+  },
 ];
 
 /** Money moving between the user's own accounts, not spend. */
@@ -76,6 +95,17 @@ export const MONZO_EXCLUDED_TYPES = ['pot_transfer', 'faster_payment', 'bacs_pay
 export const REVOLUT_EXCLUDED_TYPES = ['TOPUP', 'TRANSFER', 'EXCHANGE'];
 /** Transactions that never actually took the money. */
 export const REVOLUT_EXCLUDED_STATES = ['DECLINED', 'FAILED', 'REVERTED'];
+/**
+ * Wise has no type column worth filtering on, so the exclusions are read off the
+ * description instead — moving money into the account or between its own
+ * currency balances is not trip spend.
+ */
+export const WISE_EXCLUDED_DESCRIPTIONS = [
+  'conversion',
+  'balance conversion',
+  'added money',
+  'received money',
+];
 
 export function categoriseMonzo(rawCategory: string): ExpenseCategory {
   return MONZO_CATEGORY_MAP[rawCategory.trim().toLowerCase()] ?? 'other';
@@ -84,7 +114,7 @@ export function categoriseMonzo(rawCategory: string): ExpenseCategory {
 /** First keyword hit in the merchant name, or 'other' when nothing matches. */
 export function categoriseDescription(description: string): ExpenseCategory {
   const text = description.toLowerCase();
-  for (const hint of REVOLUT_MERCHANT_CATEGORY_HINTS) {
+  for (const hint of MERCHANT_CATEGORY_HINTS) {
     if (hint.keywords.some(keyword => text.includes(keyword))) return hint.category;
   }
   return 'other';
@@ -203,8 +233,11 @@ export function toIsoDate(value: unknown): string {
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
 
-  const slashed = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})/.exec(text);
-  if (slashed) return `${slashed[3]}-${pad(Number(slashed[2]))}-${pad(Number(slashed[1]))}`;
+  // Day-first with any of the three separators. Hyphens are Wise's form
+  // ("03-06-2024"); the four-digit year at the end is what keeps this from
+  // colliding with the ISO branch above.
+  const dayFirst = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(text);
+  if (dayFirst) return `${dayFirst[3]}-${pad(Number(dayFirst[2]))}-${pad(Number(dayFirst[1]))}`;
 
   return '';
 }
@@ -256,17 +289,34 @@ function findDuplicate(
   );
 }
 
-/** Shared tail end of every parser: duplicate check, id, and the import default. */
+/**
+ * Shared tail end of every parser: duplicate check, id, and the import default.
+ *
+ * The rate fields default to unconverted, because for two of the three banks
+ * they always are — only Wise states the rate it charged, and it passes its own
+ * figures in. Everything else is filled in by convertTransactions() before the
+ * review screen renders.
+ */
 function buildTransaction(
   fields: Omit<
     ParsedTransaction,
-    'id' | 'shouldImport' | 'isDuplicate' | 'duplicateExpenseId'
-  >,
+    | 'id' | 'shouldImport' | 'isDuplicate' | 'duplicateExpenseId'
+    | 'amountHome' | 'exchangeRate' | 'rateSource' | 'homeCurrency'
+  > &
+    Partial<
+      Pick<ParsedTransaction, 'amountHome' | 'exchangeRate' | 'rateSource' | 'homeCurrency'>
+    >,
   existing: TripExpense[]
 ): ParsedTransaction {
   const duplicate = findDuplicate(fields, existing);
 
   return {
+    amountHome: null,
+    exchangeRate: null,
+    rateSource: null,
+    // Stamped by convertTransactions(), which is the step that knows which
+    // currency the conversion is actually being done into.
+    homeCurrency: '',
     ...fields,
     id: randomUUID(),
     // Excluded rows are off by default but still listed — the user may well
@@ -468,24 +518,123 @@ export function parseRevolutExcel(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Wise                                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A Wise statement.
+ *
+ * The one export of the three that states its own exchange rate, and the reason
+ * `rateSource` exists at all: when Wise converted straight into the home
+ * currency, the figure in the file is what was *actually* paid, fees and all.
+ * No daily fixing we could look up would be more accurate than that, so those
+ * rows are marked 'file' and convertTransactions() leaves them alone.
+ *
+ * Wise exports one currency balance at a time, so a trip spanning two balances
+ * means two imports — the duplicate check is what keeps that safe.
+ */
+export function parseWiseCSV(
+  csvString: string,
+  tripStartDate: string,
+  tripEndDate: string,
+  existingExpenses: TripExpense[],
+  homeCurrency: string
+): ParsedTransaction[] {
+  const rows = parseCsv(csvString);
+  if (rows.length < 2) return [];
+
+  const headers = rows[0];
+  const col = {
+    date: columnIndex(headers, 'Date'),
+    amount: columnIndex(headers, 'Amount'),
+    currency: columnIndex(headers, 'Currency'),
+    description: columnIndex(headers, 'Description'),
+    exchangeTo: columnIndex(headers, 'Exchange To'),
+    exchangeRate: columnIndex(headers, 'Exchange Rate'),
+    exchangeToAmount: columnIndex(headers, 'Exchange To Amount'),
+    merchant: columnIndex(headers, 'Merchant'),
+    note: columnIndex(headers, 'Note'),
+  };
+
+  const home = homeCurrency.toUpperCase();
+  const out: ParsedTransaction[] = [];
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const date = toIsoDate(cell(row, col.date));
+    if (!inRange(date, tripStartDate, tripEndDate)) continue;
+
+    const amount = toAmount(cell(row, col.amount));
+    if (!Number.isFinite(amount) || amount === 0) continue;
+
+    const merchant = cell(row, col.merchant);
+    const rawDescription = cell(row, col.description);
+
+    // Merchant first: on a card payment Wise puts the readable name there and
+    // leaves Description as the raw processor string.
+    const description = merchant || rawDescription || cell(row, col.note) || 'Unnamed transaction';
+
+    const haystack = `${rawDescription} ${merchant}`.toLowerCase();
+    const isExcludedType =
+      amount > 0 || WISE_EXCLUDED_DESCRIPTIONS.some(term => haystack.includes(term));
+
+    // Only trust the file's rate when it converted into the currency we're
+    // reporting in. A EUR→USD leg on a GBP account says nothing about what the
+    // spend cost in pounds.
+    const exchangeTo = cell(row, col.exchangeTo).toUpperCase();
+    const rate = toAmount(cell(row, col.exchangeRate));
+    const toAmountValue = toAmount(cell(row, col.exchangeToAmount));
+    const hasFileRate =
+      exchangeTo === home && Number.isFinite(rate) && rate > 0 && Number.isFinite(toAmountValue);
+
+    out.push(
+      buildTransaction(
+        {
+          date,
+          description,
+          amount: Math.abs(amount),
+          currency: cell(row, col.currency) || home,
+          // The amount Wise actually took in the home currency, not amount ×
+          // rate — the two differ by the fee, and the former is what left the
+          // account.
+          amountHome: hasFileRate ? Math.abs(toAmountValue) : null,
+          homeCurrency: home,
+          exchangeRate: hasFileRate ? rate : null,
+          rateSource: hasFileRate ? 'file' : null,
+          suggestedCategory: categoriseDescription(description),
+          originalCategory: rawDescription,
+          isExcludedType,
+          source: 'wise',
+        },
+        existingExpenses
+      )
+    );
+  }
+
+  return out;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Detection                                                                   */
 /* -------------------------------------------------------------------------- */
 
 /**
  * Which bank a file came from, by filename first and header row second. The
- * filename is the stronger signal — both banks name their exports — and the
- * header is the fallback for a file that's been renamed.
+ * filename is the stronger signal — all three banks name their exports — and
+ * the header is the fallback for a file that's been renamed.
  */
 export function detectFileSource(
   filename: string,
   firstLine: string
-): 'monzo' | 'revolut' | 'unknown' {
+): 'monzo' | 'revolut' | 'wise' | 'unknown' {
   const name = filename.toLowerCase();
   if (name.includes('monzo')) return 'monzo';
   if (name.includes('revolut')) return 'revolut';
+  if (name.includes('wise') || name.includes('transferwise')) return 'wise';
 
   if (firstLine.includes('Transaction ID')) return 'monzo';
   if (firstLine.includes('Started Date')) return 'revolut';
+  if (firstLine.includes('TransferWise ID') || firstLine.includes('Exchange From')) return 'wise';
 
   return 'unknown';
 }

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CurrencyCache } from '../types';
+import { CurrencyCache, ParsedTransaction } from '../types';
 import { todayString } from './tripStatus';
 
 /**
@@ -426,4 +426,82 @@ export function convertAmount(
 
   // amount / from lands in the base currency, * to takes it on to the target.
   return (amount / from) * to;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bulk conversion                                                             */
+/* -------------------------------------------------------------------------- */
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Fills in the home-currency figure for a freshly parsed bank statement, so the
+ * review screen can show what each row will actually cost before any of it is
+ * imported.
+ *
+ * One set of rates for the whole file, fetched once: a statement is dozens of
+ * rows and a request per row would be both slow and rude to a free API. That
+ * makes this today's rate rather than the rate on each transaction's own day —
+ * a deliberate trade for the preview. useExpenseConversion re-derives every
+ * imported expense at its own day's fixing afterwards, which is the figure the
+ * totals end up using.
+ *
+ * Rows that already carry a rate from the file — Wise states what it charged —
+ * are returned untouched, because nothing we could look up would beat it.
+ * Rows the rates don't cover keep a null `amountHome`; that's the signal the
+ * review screen turns into "Rate unavailable" rather than a quiet zero.
+ */
+export async function convertTransactions(
+  transactions: ParsedTransaction[],
+  homeCurrency: string
+): Promise<ParsedTransaction[]> {
+  const home = homeCurrency.toUpperCase();
+  const needsRate = transactions.filter(t => t.rateSource === null);
+  if (needsRate.length === 0) return transactions;
+
+  // Nothing to download when every unconverted row is already in the home
+  // currency — a whole domestic statement shouldn't touch the network.
+  const foreign = needsRate.some(t => t.currency.toUpperCase() !== home);
+
+  let rates: CurrencyCache | null = null;
+  if (foreign) {
+    try {
+      rates = await getRatesWithCache(home);
+    } catch {
+      // Offline with nothing cached. Same-currency rows below still convert;
+      // the rest stay null and say so.
+    }
+  }
+
+  // getRatesWithCache falls back to a stale cache when the network is down, so
+  // what came back isn't necessarily fresh — and a rate more than a day old is
+  // worth labelling as such rather than passing off as today's.
+  const source: 'api' | 'cache' = rates && isFresh(rates) ? 'api' : 'cache';
+
+  return transactions.map(transaction => {
+    if (transaction.rateSource !== null) return transaction;
+
+    const stamped = { ...transaction, homeCurrency: home };
+
+    if (transaction.currency.toUpperCase() === home) {
+      // No conversion happened, so there's no rate to be stale about.
+      return { ...stamped, amountHome: round2(transaction.amount), exchangeRate: 1, rateSource: 'api' };
+    }
+
+    if (!rates) return stamped;
+
+    // One unit through the same path gives the rate, which is worth keeping
+    // alongside the figure so it can be explained later.
+    const rate = convertAmount(1, transaction.currency, home, rates);
+    if (!Number.isFinite(rate)) return stamped;
+
+    return {
+      ...stamped,
+      amountHome: round2(transaction.amount * rate),
+      exchangeRate: rate,
+      rateSource: source,
+    };
+  });
 }

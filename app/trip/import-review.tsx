@@ -71,15 +71,19 @@ export default function ImportReviewScreen() {
     let excluded = 0;
     let duplicates = 0;
     let selected = 0;
+    let converted = 0;
+    let unconverted = 0;
 
     transactions.forEach(t => {
       if (t.isExcludedType) excluded++;
       else expenseRows++;
       if (t.isDuplicate) duplicates++;
       if (t.shouldImport) selected++;
+      if (t.amountHome === null) unconverted++;
+      else converted++;
     });
 
-    return { expenseRows, excluded, duplicates, selected };
+    return { expenseRows, excluded, duplicates, selected, converted, unconverted };
   }, [transactions]);
 
   const patch = useCallback((id: string, changes: Partial<ParsedTransaction>) => {
@@ -94,6 +98,13 @@ export default function ImportReviewScreen() {
 
   const deselectAll = useCallback(() => {
     setTransactions(prev => prev.map(t => ({ ...t, shouldImport: false })));
+  }, []);
+
+  /** Undoes any excluded rows the user (or a bulk select) had ticked back on. */
+  const deselectExcluded = useCallback(() => {
+    setTransactions(prev =>
+      prev.map(t => (t.isExcludedType ? { ...t, shouldImport: false } : t))
+    );
   }, []);
 
   const clearTemp = useCallback(() => {
@@ -119,57 +130,55 @@ export default function ImportReviewScreen() {
     if (selected.length === 0 || !tripId) return;
 
     const now = new Date().toISOString();
-    const imported: TripExpense[] = selected.map(t => {
-      // Every total in the app adds up amountHome and skips nulls, so a row
-      // left unconverted counts as nothing. Where no conversion is needed —
-      // the transaction is already in the home currency — the figure is the
-      // amount itself, not a guess, and withholding it would report a whole
-      // import as £0 spent.
-      const sameCurrency = t.currency === settings.homeCurrency;
-
-      return {
-        id: randomUUID(),
-        tripId,
-        amount: t.amount,
-        currency: t.currency,
-        // Foreign spend stays null: converting it needs the rate on the day it
-        // happened, which isn't today's and isn't ours to invent here.
-        amountHome: sameCurrency ? t.amount : null,
-        homeCurrency: settings.homeCurrency,
-        exchangeRate: sameCurrency ? 1 : null,
-        category: t.suggestedCategory,
-        notes: t.description,
-        date: t.date,
-        stopLabel: null,
-        personIds: [],
-        payerId: null,
-        createdAt: now,
-      };
-    });
+    const imported: TripExpense[] = selected.map(t => ({
+      id: randomUUID(),
+      tripId,
+      amount: t.amount,
+      currency: t.currency,
+      // Already converted on the way in, at the file's own rate for Wise and
+      // today's for everything else. Still null where no rate could be found —
+      // every total skips nulls, and useExpenseConversion picks those rows up
+      // afterwards at the rate of the day each one actually happened.
+      amountHome: t.amountHome,
+      homeCurrency: t.homeCurrency || settings.homeCurrency,
+      exchangeRate: t.exchangeRate,
+      category: t.suggestedCategory,
+      notes: t.description,
+      date: t.date,
+      stopLabel: null,
+      personIds: [],
+      payerId: null,
+      createdAt: now,
+    }));
 
     setExpenses(prev => [...prev, ...imported]);
     clearTemp();
 
-    // Fire and forget: warms the rate cache so nothing has to wait on the
-    // network later. The home currency is the one conversions are actually
-    // done against; the rest cover logging more spend in the same currencies.
-    const currencies = new Set(imported.map(e => e.currency));
-    currencies.add(settings.homeCurrency);
-    currencies.forEach(currency => {
-      getRatesWithCache(currency).catch(() => {
+    const pending = imported.filter(e => e.amountHome === null).length;
+
+    if (pending > 0) {
+      // Fire and forget: warms the cache so the expenses tab's own conversion
+      // pass doesn't have to wait on the network when it picks these up.
+      getRatesWithCache(settings.homeCurrency).catch(() => {
         // Offline is fine — the cache just stays cold.
       });
-    });
+    }
+
+    const convertedCount = imported.length - pending;
 
     Alert.alert(
       'Import complete',
-      `Imported ${imported.length} ${imported.length === 1 ? 'expense' : 'expenses'} successfully. ` +
-        'Exchange rates will be fetched when you view the expenses.',
+      `✅ Imported ${imported.length} ${imported.length === 1 ? 'expense' : 'expenses'}. ` +
+        `${convertedCount} ${convertedCount === 1 ? 'amount' : 'amounts'} converted automatically.` +
+        (pending > 0
+          ? ` ${pending} ${pending === 1 ? 'rate' : 'rates'} pending — open the expenses tab to refresh.`
+          : ''),
       [{ text: 'OK', onPress: () => router.back() }]
     );
   }, [clearTemp, router, setExpenses, settings.homeCurrency, transactions, tripId]);
 
-  const sourceLabel = source === 'monzo' ? 'Monzo' : 'Revolut';
+  const sourceLabel =
+    source === 'monzo' ? 'Monzo' : source === 'wise' ? 'Wise' : 'Revolut';
   const target = categoryTarget ? transactions.find(t => t.id === categoryTarget) ?? null : null;
 
   return (
@@ -216,14 +225,29 @@ export default function ImportReviewScreen() {
                 {counts.duplicates} {counts.duplicates === 1 ? 'duplicate' : 'duplicates'}
               </Text>
             </View>
+            <View style={styles.chip}>
+              <Text style={[styles.chipText, { color: colors.contacts }]}>
+                {counts.converted} converted
+              </Text>
+            </View>
           </View>
+
+          {counts.unconverted > 0 && (
+            <View style={styles.banner}>
+              <Text style={styles.bannerText}>
+                ⚠️ Exchange rates unavailable for {counts.unconverted}{' '}
+                {counts.unconverted === 1 ? 'transaction' : 'transactions'}. These will show
+                their original amounts only until rates are fetched.
+              </Text>
+            </View>
+          )}
 
           {counts.duplicates > 0 && (
             <View style={styles.banner}>
               <Text style={styles.bannerText}>
                 ⚠️ {counts.duplicates}{' '}
                 {counts.duplicates === 1 ? 'transaction may already be' : 'transactions may already be'}{' '}
-                logged. Review them below before importing.
+                logged. Review duplicates before importing.
               </Text>
             </View>
           )}
@@ -244,6 +268,14 @@ export default function ImportReviewScreen() {
               hitSlop={6}
             >
               <Text style={styles.bulkText}>Deselect all</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={deselectExcluded}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              hitSlop={6}
+            >
+              <Text style={styles.bulkText}>Deselect excluded</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -306,7 +338,7 @@ function createStyles(colors: ColorTokens) {
       borderBottomColor: colors.hairline,
       paddingBottom: spacing.md,
     },
-    chipRow: { flexDirection: 'row', gap: spacing.sm },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     chip: {
       backgroundColor: colors.glassLight,
       borderWidth: 0.5,
@@ -332,7 +364,7 @@ function createStyles(colors: ColorTokens) {
       color: colors.textPrimary,
     },
 
-    bulkRow: { flexDirection: 'row', gap: spacing.lg },
+    bulkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
     bulkText: { fontFamily: fonts.bodyMedium, fontSize: 12, color: colors.textMuted },
 
     list: { padding: spacing.lg, paddingBottom: 40 },

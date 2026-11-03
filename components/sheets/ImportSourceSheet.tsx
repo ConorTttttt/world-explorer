@@ -25,6 +25,7 @@ const OPTIONS: {
     label: 'Revolut Excel',
     hint: 'XLSX file from the Revolut app',
   },
+  { source: 'wise-csv', icon: '🟢', label: 'Wise', hint: 'CSV file from the Wise app' },
 ];
 
 const HELP = [
@@ -39,6 +40,12 @@ const HELP = [
     steps:
       'Open the Revolut app → Tap your account → Statement → Select period → ' +
       'Download → Choose CSV or Excel → Save to your phone',
+  },
+  {
+    bank: 'Wise',
+    steps:
+      'Open the Wise app → Account → Tap the currency balance → Statement → ' +
+      'Download → CSV. Export one currency balance at a time.',
   },
 ];
 
@@ -56,9 +63,9 @@ export function ImportSourceSheet({ onSelect, onClose }: ImportSourceSheetProps)
   const [showHelp, setShowHelp] = useState(false);
 
   return (
-    // Opens at 40%, with room to pull up: the export instructions are longer
-    // than the three cards they sit under.
-    <GorhomSheet snapPoints={['40%', '85%']} onClose={onClose}>
+    // Opens at 55%, with room to pull up: the export instructions are longer
+    // than the four cards they sit under.
+    <GorhomSheet snapPoints={['55%', '85%']} onClose={onClose}>
       <GorhomSheetHeader title="Import Bank Statement" onClose={onClose} />
 
       <BottomSheetScrollView contentContainerStyle={styles.content}>

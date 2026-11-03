@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, Animated, TouchableOpacity, Alert,
+  View, Text, StyleSheet, Animated, TouchableOpacity, Alert, ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -59,6 +59,8 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
   const [expenseTarget, setExpenseTarget] = useState<ExpenseTarget | null>(null);
   const [editingBudget, setEditingBudget] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  /** True from the moment the picker opens until the parsed rows are ready. */
+  const [importing, setImporting] = useState(false);
   const router = useRouter();
 
   const homeCurrency = settings.homeCurrency;
@@ -117,20 +119,29 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
   const handleImportSource = useCallback(
     async (source: ImportSource) => {
       setImportOpen(false);
+      // Covers both halves of the wait: reading the file, then fetching the
+      // day's rates so the review screen can show what each row cost at home.
+      setImporting(true);
 
-      const result = await pickAndParseStatement(
-        source,
-        trip.startDate,
-        trip.endDate,
-        expenses
-      );
+      let result;
+      try {
+        result = await pickAndParseStatement(
+          source,
+          trip.startDate,
+          trip.endDate,
+          expenses,
+          homeCurrency
+        );
+      } finally {
+        setImporting(false);
+      }
 
       if (result.status === 'cancelled') return;
 
       if (result.status === 'unknown-format') {
         Alert.alert(
           'Unrecognised file',
-          "Unrecognised file format. Please make sure you're importing a Monzo or Revolut CSV export."
+          'Unrecognised file. Please import a Monzo, Revolut, or Wise CSV export.'
         );
         return;
       }
@@ -138,7 +149,7 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
       if (result.status === 'error') {
         Alert.alert(
           "Couldn't read that file",
-          "Could not read this file. Please make sure it's a valid Monzo or Revolut export."
+          "Could not read this file. Please make sure it's a valid Monzo, Revolut or Wise export."
         );
         return;
       }
@@ -152,7 +163,7 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
             : '';
         Alert.alert(
           'No transactions found',
-          `No transactions found${range}. Make sure you're importing the right file.`
+          `No transactions found${range}. Make sure you exported the right period.`
         );
         return;
       }
@@ -171,7 +182,7 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
         params: { tripId: trip.id, source: result.source },
       });
     },
-    [expenses, router, trip.endDate, trip.id, trip.startDate]
+    [expenses, homeCurrency, router, trip.endDate, trip.id, trip.startDate]
   );
 
   const confirmDelete = useCallback(
@@ -301,6 +312,16 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
         />
       )}
 
+      {/* Sits over everything, including the FAB: the picker and the rate
+          fetch are both waits the user can't do anything useful during. */}
+      {importing && (
+        <View style={styles.importOverlay} pointerEvents="auto">
+          <ActivityIndicator size="large" color={colors.contacts} />
+          <Text style={styles.importOverlayText}>Reading statement…</Text>
+          <Text style={styles.importOverlayHint}>Fetching exchange rates…</Text>
+        </View>
+      )}
+
       {importOpen && (
         <ImportSourceSheet
           onSelect={source => {
@@ -328,6 +349,22 @@ function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
     container: { flex: 1 },
     scroll: { flex: 1 },
+
+    importOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      backgroundColor: colors.scrim,
+    },
+    importOverlayText: {
+      fontFamily: fonts.bodyMedium,
+      fontSize: 14,
+      color: colors.textPrimary,
+      marginTop: spacing.xs,
+    },
+    importOverlayHint: { fontFamily: fonts.body, fontSize: 12, color: colors.textMuted },
+
     content: { paddingHorizontal: spacing.lg },
 
     // Actions for the tab as a whole, above the budget. Rides in the scroll

@@ -2,11 +2,12 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { ParsedTransaction, TripExpense } from '../types';
 import {
-  detectFileSource, parseMonzoCSV, parseRevolutCSV, parseRevolutExcel,
+  detectFileSource, parseMonzoCSV, parseRevolutCSV, parseRevolutExcel, parseWiseCSV,
 } from './bankImport';
+import { convertTransactions } from './currency';
 
-/** Which of the three offered exports the user is bringing in. */
-export type ImportSource = 'monzo-csv' | 'revolut-csv' | 'revolut-xlsx';
+/** Which of the four offered exports the user is bringing in. */
+export type ImportSource = 'monzo-csv' | 'revolut-csv' | 'revolut-xlsx' | 'wise-csv';
 
 /**
  * Where parsed rows wait between the tab and the review screen. Navigation
@@ -21,7 +22,11 @@ export type ImportFileResult =
   | { status: 'unknown-format' }
   /** Unreadable file, or the parser threw. */
   | { status: 'error' }
-  | { status: 'parsed'; transactions: ParsedTransaction[]; source: 'monzo' | 'revolut' };
+  | {
+      status: 'parsed';
+      transactions: ParsedTransaction[];
+      source: 'monzo' | 'revolut' | 'wise';
+    };
 
 /**
  * MIME types to offer in the picker.
@@ -51,12 +56,16 @@ const XLSX_TYPES = [
  * what the user is told. Nothing is written to storage here either — the whole
  * point of the review screen is that the user sees the rows before any of them
  * become expenses.
+ *
+ * The one thing that does leave the device is a request for the day's exchange
+ * rates, which carries no transaction data — just the home currency code.
  */
 export async function pickAndParseStatement(
   source: ImportSource,
   tripStartDate: string,
   tripEndDate: string,
-  existingExpenses: TripExpense[]
+  existingExpenses: TripExpense[],
+  homeCurrency: string
 ): Promise<ImportFileResult> {
   try {
     const picked = await DocumentPicker.getDocumentAsync({
@@ -82,7 +91,10 @@ export async function pickAndParseStatement(
       return {
         status: 'parsed',
         source: 'revolut',
-        transactions: parseRevolutExcel(bytes, tripStartDate, tripEndDate, existingExpenses),
+        transactions: await convertTransactions(
+          parseRevolutExcel(bytes, tripStartDate, tripEndDate, existingExpenses),
+          homeCurrency
+        ),
       };
     }
 
@@ -93,23 +105,31 @@ export async function pickAndParseStatement(
     // picks Monzo and hands over a Revolut export should still get their
     // transactions, not a wall of empty rows.
     const detected = detectFileSource(asset.name ?? '', firstLine);
-    const bank = detected === 'unknown'
-      ? (source === 'monzo-csv' ? 'monzo' : 'revolut')
-      : detected;
+    // Falling back to whichever button was tapped: a file with no telltale name
+    // or header is most likely the format the user just asked for.
+    const fallback: 'monzo' | 'revolut' | 'wise' =
+      source === 'monzo-csv' ? 'monzo' : source === 'wise-csv' ? 'wise' : 'revolut';
+    const bank = detected === 'unknown' ? fallback : detected;
 
     // Only refuse when neither the name nor the header says anything *and* the
     // file doesn't parse — an unrecognised header with no usable rows is the
     // wrong file, not a stricter format.
-    const transactions =
+    const parsed =
       bank === 'monzo'
         ? parseMonzoCSV(text, tripStartDate, tripEndDate, existingExpenses)
-        : parseRevolutCSV(text, tripStartDate, tripEndDate, existingExpenses);
+        : bank === 'wise'
+          ? parseWiseCSV(text, tripStartDate, tripEndDate, existingExpenses, homeCurrency)
+          : parseRevolutCSV(text, tripStartDate, tripEndDate, existingExpenses);
 
-    if (detected === 'unknown' && transactions.length === 0) {
+    if (detected === 'unknown' && parsed.length === 0) {
       return { status: 'unknown-format' };
     }
 
-    return { status: 'parsed', source: bank, transactions };
+    return {
+      status: 'parsed',
+      source: bank,
+      transactions: await convertTransactions(parsed, homeCurrency),
+    };
   } catch {
     // Unreadable file, a picker that returned something unusable, or a
     // malformed spreadsheet. The caller says so in one message either way.
