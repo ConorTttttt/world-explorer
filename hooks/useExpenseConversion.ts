@@ -1,124 +1,131 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TripExpense } from '../shared/types';
 import { convertAmount, getRatesForDate } from '../shared/utils/currency';
+import { needsExpenseConversion } from '../shared/utils/expenseCurrency';
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
 interface ConversionState {
-  /** Expenses still carrying no home-currency figure. */
+  /** Amounts still lacking a figure in this trip's reporting currency. */
   pendingCount: number;
-  /** True while rates are being fetched. */
   isConverting: boolean;
-  /**
-   * False until a pass has finished. Lets the UI say "converting" rather than
-   * "not converted" on the first frame, before anything has been tried — the
-   * difference between a wait and a failure.
-   */
   hasTried: boolean;
+  /** Reattempt failed lookups, e.g. after returning online. */
+  retry: () => void;
+}
+
+interface Converted {
+  amountHome: number;
+  rate: number;
+  original: TripExpense;
 }
 
 /**
- * Fills in the home-currency figure for any expense that hasn't got one.
+ * Ensures every expense has a figure in the *trip's* reporting currency.
  *
- * Expenses logged through the sheet convert as they're saved, but imported ones
- * arrive with `amountHome: null` — there's no rate to hand for a transaction
- * from three weeks ago at the moment it's read out of a CSV. Every total in the
- * app sums `amountHome` and skips nulls, so until this runs an imported trip
- * reads as nothing spent.
- *
- * Rates are fetched per *transaction date*, not today's: a bank statement is a
- * record of what things actually cost on the day, and converting a month of
- * spending at one afternoon's rate would quietly misstate the lot.
+ * Handles both never-converted bank imports and amounts previously converted
+ * for another currency. Historic rates are used for the transaction's own day.
+ * Pending values are never reported using an old currency.
  */
 export function useExpenseConversion(
   expenses: TripExpense[],
   setExpenses: (updater: (prev: TripExpense[]) => TripExpense[]) => void,
   isLoaded: boolean,
-  fallbackHomeCurrency: string
+  targetCurrency: string
 ): ConversionState {
+  const target = targetCurrency.toUpperCase();
   const [isConverting, setIsConverting] = useState(false);
   const [hasTried, setHasTried] = useState(false);
-
-  /**
-   * Date/currency pairs already tried. A failed fetch marks its pair too, so
-   * being offline costs one attempt rather than a request on every render. The
-   * set lives with the component, so leaving the tab and coming back retries.
-   */
+  const [retryVersion, setRetryVersion] = useState(0);
   const attempted = useRef(new Set<string>());
-  const running = useRef(false);
 
-  const pending = useMemo(() => expenses.filter(e => e.amountHome === null), [expenses]);
+  const retry = useCallback(() => {
+    attempted.current.clear();
+    setHasTried(false);
+    setRetryVersion(v => v + 1);
+  }, []);
+
+  const pending = useMemo(
+    () => expenses.filter(e => needsExpenseConversion(e, target)),
+    [expenses, target]
+  );
 
   useEffect(() => {
-    if (!isLoaded || pending.length === 0 || running.current) return;
+    if (!isLoaded || pending.length === 0) {
+      setIsConverting(false);
+      return;
+    }
 
-    // Same-currency rows need no rate at all — the figure is the amount.
-    // Anything else is grouped by the day it happened, so a week of spending
-    // in one place costs one request per day rather than one per transaction.
-    const direct = new Map<string, { amountHome: number; rate: number }>();
+    const direct = new Map<string, Converted>();
     const groups = new Map<string, TripExpense[]>();
+    const requested: string[] = [];
 
     pending.forEach(expense => {
-      const home = expense.homeCurrency || fallbackHomeCurrency;
+      const attemptKey = [
+        expense.id, target, expense.currency, expense.date, String(expense.amount),
+      ].join('|');
 
-      if (expense.currency === home) {
-        direct.set(expense.id, { amountHome: round2(expense.amount), rate: 1 });
+      if (expense.currency.toUpperCase() === target) {
+        direct.set(expense.id, {
+          amountHome: round2(expense.amount), rate: 1, original: expense,
+        });
         return;
       }
+      if (attempted.current.has(attemptKey)) return;
+      attempted.current.add(attemptKey);
+      requested.push(attemptKey);
 
-      const key = `${home}|${expense.date}`;
-      if (attempted.current.has(key)) return;
-
-      const group = groups.get(key);
+      const group = groups.get(expense.date);
       if (group) group.push(expense);
-      else groups.set(key, [expense]);
+      else groups.set(expense.date, [expense]);
     });
 
     if (direct.size === 0 && groups.size === 0) return;
 
-    running.current = true;
     let cancelled = false;
-    if (groups.size > 0) setIsConverting(true);
+    let completed = false;
+    setIsConverting(groups.size > 0);
 
     const run = async () => {
       const converted = new Map(direct);
 
-      for (const [key, group] of groups) {
-        attempted.current.add(key);
-        const separator = key.indexOf('|');
-        const home = key.slice(0, separator);
-        const date = key.slice(separator + 1);
-
+      for (const [date, group] of groups) {
+        if (cancelled) break;
         try {
-          const rates = await getRatesForDate(home, date);
+          const rates = await getRatesForDate(target, date);
           group.forEach(expense => {
-            // One unit converted gives the rate, which is worth storing
-            // alongside the figure so it can be explained later.
-            const rate = convertAmount(1, expense.currency, home, rates);
-            if (Number.isFinite(rate)) {
-              converted.set(expense.id, { amountHome: round2(expense.amount * rate), rate });
+            const rate = convertAmount(1, expense.currency, target, rates);
+            if (Number.isFinite(rate) && rate > 0) {
+              converted.set(expense.id, {
+                amountHome: round2(expense.amount * rate),
+                rate, original: expense,
+              });
             }
           });
         } catch {
-          // Offline, or a currency the ECB doesn't publish. The rows stay
-          // unconverted and the tab keeps saying so.
+          // Offline or unsupported currency: keep amounts pending and make
+          // the Retry control available once the first attempt finishes.
         }
       }
 
-      if (!cancelled && converted.size > 0) {
-        setExpenses(prev =>
-          prev.map(expense => {
-            const result = converted.get(expense.id);
-            return result
-              ? { ...expense, amountHome: result.amountHome, exchangeRate: result.rate }
-              : expense;
-          })
-        );
+      completed = true;
+      if (!cancelled && converted.size) {
+        setExpenses(prev => prev.map(expense => {
+          const c = converted.get(expense.id);
+          // Don't overwrite a row the user edited while conversion was running.
+          if (!c || expense.amount !== c.original.amount ||
+              expense.currency !== c.original.currency ||
+              expense.date !== c.original.date) return expense;
+          return {
+            ...expense,
+            amountHome: c.amountHome,
+            homeCurrency: target,
+            exchangeRate: c.rate,
+          };
+        }));
       }
-
-      running.current = false;
       if (!cancelled) {
         setIsConverting(false);
         setHasTried(true);
@@ -126,7 +133,7 @@ export function useExpenseConversion(
     };
 
     run().catch(() => {
-      running.current = false;
+      completed = true;
       if (!cancelled) {
         setIsConverting(false);
         setHasTried(true);
@@ -135,8 +142,12 @@ export function useExpenseConversion(
 
     return () => {
       cancelled = true;
+      // If the reporting currency or expense list changed mid-request, retry
+      // those rows in the new pass rather than treating a cancelled fetch as
+      // a completed failure.
+      if (!completed) requested.forEach(key => attempted.current.delete(key));
     };
-  }, [isLoaded, pending, setExpenses, fallbackHomeCurrency]);
+  }, [isLoaded, pending, setExpenses, target, retryVersion]);
 
-  return { pendingCount: pending.length, isConverting, hasTried };
+  return { pendingCount: pending.length, isConverting, hasTried, retry };
 }
