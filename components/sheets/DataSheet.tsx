@@ -390,7 +390,8 @@ export function DataSheet({ onClose }: DataSheetProps) {
             <Text style={styles.footnote}>
               Without photographs, backups exclude image files and old-device photo paths.
               Imported photos and PDFs are copied into permanent app storage, so they
-              survive transfers between devices. Model files and rebuildable caches
+              survive transfers between devices. Backups are unencrypted JSON,
+              so keep the file somewhere secure. Model files and rebuildable caches
               are not included.
             </Text>
           </ScrollView>
