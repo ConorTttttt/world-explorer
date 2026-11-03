@@ -331,6 +331,7 @@ export async function restoreBackup(
   const materialized = await materialiseBackupMedia(backup, plan.sections);
   const writes = serializeSections(materialized.sections);
   const toRemove: string[] = [];
+  let rollbackFailed = false;
 
   try {
     if (mode === 'replace' && selected.includes('expenses')) {
@@ -358,13 +359,20 @@ export async function restoreBackup(
         await AsyncStorage.multiSet(before.filter((pair): pair is [string, string] => pair[1] !== null));
         await refreshStorage(affected);
       } catch (rollbackError) {
+        rollbackFailed = true;
         console.error('Backup restore rollback failed', rollbackError);
       }
       throw err;
     }
     return plan;
   } catch (error) {
-    cleanupBackupFiles(materialized.createdFiles);
+    // If rollback itself failed, the restored records may still refer to these
+    // files. Leave the attachments in place instead of breaking those records.
+    if (!rollbackFailed) cleanupBackupFiles(materialized.createdFiles);
+    if (rollbackFailed) {
+      throw new Error('Restore and rollback both failed. Some changes may have been saved. ' +
+        'Do not retry until you check your existing data and make a fresh backup.');
+    }
     throw error;
   }
 }
