@@ -158,6 +158,9 @@ function mergeTrip(current: Trip, incoming: Trip): Trip {
     ...current, ...incoming,
     id: current.id, createdAt: current.createdAt,
     coverPhotoUri: incoming.coverPhotoUri || current.coverPhotoUri,
+    heroMode: incoming.coverPhotoUri
+      ? incoming.heroMode
+      : current.coverPhotoUri ? current.heroMode : incoming.heroMode,
     places,
   };
 }
