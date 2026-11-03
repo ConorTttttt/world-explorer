@@ -11,7 +11,7 @@ travel tracker. Everything lives on the device: no account, no server, no sync.
 | Routing | `expo-router` v6, file-based, **typed routes enabled** |
 | Target | Android via **Expo Go** (dev-tested on a Samsung Galaxy S23+); iOS works too |
 | State | React hooks + `AsyncStorage`; no Redux/Zustand/React Query |
-| Tests | none — there is no test runner, linter, or CI in this repo |
+| Tests | `npm run test:backups` (Node assertions over transpiled pure TS); no linter or CI |
 | VCS | not a git repository |
 
 ## Commands
@@ -21,10 +21,12 @@ npm install
 npm start          # Expo dev server; scan the QR with Expo Go
 npm run android    # launch into an Android emulator/device
 npm run ios        # iOS simulator (macOS only)
+npm run test:backups  # pure backup merge regression tests (not a type-check)
 ```
 
-There is no `test`, `lint`, or `build` script. **Do not run `tsc` / `npx tsc --noEmit`
-or any other type-check command** — this is a standing instruction from the repo
+There is no general `test`, `lint`, or `build` script. The one
+`test:backups` script runs Node assertions, not the TypeScript type checker.
+**Do not run `tsc` / `npx tsc --noEmit` or any other type-check command** — this is a standing instruction from the repo
 owner. Verify correctness by reading the code and, where a library's behaviour is in
 question, its type definitions under `node_modules/`.
 
@@ -109,12 +111,18 @@ Rules that follow from the design:
    `expo-file-system`'s `Directory`/`File`/`Paths` API). `useVaultDocuments` is
    deliberately read-only — go through `saveDocument` / `deleteDocument` so the
    record and its files stay in step, otherwise deleting a document leaks scans.
-4. **Backups cover the seven core keys only** (`DATA_KEYS` in
-   `hooks/useDataImport.ts`): countries, people, trips, cities, and the three
-   packing keys. Vault, expenses and the caches are *not* in a backup file.
-   If you add a key that should survive a restore, add it there too.
-5. Import replaces whole keys and rejects a malformed file outright rather than
-   applying half of it. Keep that all-or-nothing behaviour.
+4. **Selective portable backups** live in `hooks/useDataImport.ts`,
+   `shared/utils/backupPlanning.ts` and `shared/utils/backupMedia.ts`.
+   Their v2 format supports countries, cities, contacts, trips, packing,
+   per-trip expenses, vault and preferences. Photographs are optional and
+   vault PDFs are embedded. Original device file URIs must never be exported.
+   Regenerable caches and downloaded GGUF weights are intentionally excluded.
+5. **Import can merge or replace selected categories.** Preview counts must
+   use the same planner as restore, and matching contact/trip IDs must be
+   remapped so cross-category references remain valid. Media files are staged
+   before writes; a failed restore must attempt to roll back storage and remove
+   staged files. Legacy seven-key backups remain supported. Do not restore a
+   biometric unlock session from another device.
 
 ## Conventions
 
