@@ -472,7 +472,7 @@ export async function convertTransactions(
   result.forEach((transaction, i) => {
     if (transaction.rateSource !== null) return;
     // A bad/missing date must never be treated as today's rate.
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(transaction.date)) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(transaction.date)) return;
     const rows = groups.get(transaction.date) ?? [];
     rows.push(i);
     groups.set(transaction.date, rows);
