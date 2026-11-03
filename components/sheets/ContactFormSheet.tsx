@@ -10,6 +10,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { ColorTokens, radius, spacing } from '../../theme';
 import { GradientButton } from '../ui/GradientButton';
 import { AvatarPhoto } from '../ui/AvatarPhoto';
+import { TravelAvatar, TRAVEL_AVATARS, TravelAvatarId, isTravelAvatarId } from '../ui/TravelAvatar';
 import { BirthdayField } from '../ui/BirthdayField';
 import {
   CityField, CountryField, CountryPicker, Field, FormScrollView, SheetHeader, useFormStyles,
@@ -62,6 +63,10 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
 
   const [emoji, setEmoji] = useState(person?.emoji || EMOJI_CHOICES[0]);
   const [photoUri, setPhotoUri] = useState(person?.photoUri);
+  const [avatarId, setAvatarId] = useState<TravelAvatarId | undefined>(() => {
+    if (person) return isTravelAvatarId(person.avatarId) ? person.avatarId : undefined;
+    return TRAVEL_AVATARS[Math.floor(Math.random() * TRAVEL_AVATARS.length)].id;
+  });
   const [name, setName] = useState(person?.name ?? '');
   const [metCountry, setMetCountry] = useState<Country | null>(() =>
     person ? findCountryByCode(person.countryCode, person.countryName) : null
@@ -107,6 +112,9 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
     notes: person?.notes ?? '',
     birthday: person?.birthday ?? '',
     metCountryCode: person?.countryCode ?? '',
+    emoji: person?.emoji ?? EMOJI_CHOICES[0],
+    photoUri: person?.photoUri,
+    avatarId,
   }).current;
 
   const hasUnsavedChanges =
@@ -117,7 +125,10 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
     (livesInCountry?.name ?? '') !== initialSnapshot.livesInCountry ||
     notes !== initialSnapshot.notes ||
     birthday !== initialSnapshot.birthday ||
-    (metCountry?.code ?? '') !== initialSnapshot.metCountryCode;
+    (metCountry?.code ?? '') !== initialSnapshot.metCountryCode ||
+    emoji !== initialSnapshot.emoji ||
+    photoUri !== initialSnapshot.photoUri ||
+    avatarId !== initialSnapshot.avatarId;
 
   /** Closing without saving loses real work silently, so it's confirmed first
    *  whenever there's something to lose — a blank form or an untouched edit
@@ -156,6 +167,7 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
       notes: notes.trim(),
       emoji,
       photoUri,
+      avatarId,
       // Left off entirely when unset, so a contact saved without one doesn't
       // carry an empty string around forever.
       ...(birthday ? { birthday } : {}),
@@ -196,12 +208,39 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
                 <AvatarPhoto
                   photoUri={photoUri}
                   emoji={emoji}
+                  avatarId={avatarId}
                   size={72}
                   onChange={setPhotoUri}
                 />
 
                 <Text style={[formStyles.fieldLabel, styles.emojiLabel]}>
-                  Emoji {photoUri ? '(shown when there’s no photo)' : ''}
+                  Illustrated avatar {photoUri ? '(shown when there’s no photo)' : ''}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.avatarRow}
+                >
+                  {TRAVEL_AVATARS.map(option => (
+                    <TouchableOpacity
+                      key={option.id}
+                      style={[
+                        styles.avatarOption,
+                        avatarId === option.id && styles.avatarOptionActive,
+                      ]}
+                      onPress={() => setAvatarId(option.id)}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use ${option.label} avatar`}
+                      accessibilityState={{ selected: avatarId === option.id }}
+                    >
+                      <TravelAvatar variant={option.id} size={44} />
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
+                <Text style={[formStyles.fieldLabel, styles.emojiLabel]}>
+                  Or choose an emoji
                 </Text>
                 <ScrollView
                   horizontal
@@ -211,8 +250,8 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
                   {EMOJI_CHOICES.map(e => (
                     <TouchableOpacity
                       key={e}
-                      style={[styles.emojiBtn, emoji === e && styles.emojiBtnActive]}
-                      onPress={() => setEmoji(e)}
+                      style={[styles.emojiBtn, !avatarId && emoji === e && styles.emojiBtnActive]}
+                      onPress={() => { setEmoji(e); setAvatarId(undefined); }}
                       activeOpacity={0.7}
                     >
                       <Text style={styles.emojiBtnText}>{e}</Text>
@@ -294,6 +333,18 @@ export function ContactFormSheet({ person, onSave, onClose }: ContactFormSheetPr
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
     emojiLabel: { marginTop: spacing.xl, fontWeight: '600', color: colors.textSecondary },
+    avatarRow: { gap: spacing.sm, paddingBottom: spacing.sm, paddingRight: spacing.xl },
+    avatarOption: {
+      width: 50,
+      height: 50,
+      borderRadius: 25,
+      borderWidth: 3,
+      borderColor: 'transparent',
+      overflow: 'hidden',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    avatarOptionActive: { borderColor: colors.contacts },
     emojiRow: { gap: spacing.sm, paddingBottom: spacing.md, paddingRight: spacing.xl },
     emojiBtn: {
       width: 44,

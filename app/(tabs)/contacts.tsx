@@ -16,6 +16,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { TabBarSpacer } from '../../components/ui/TabBar';
 import { useHideTabBarOnScroll } from '../../hooks/useTabBarVisibility';
 import { SharedCountries } from '../../components/ui/SharedCountries';
+import { TravelAvatar, isTravelAvatarId } from '../../components/ui/TravelAvatar';
 import { useStorage } from '../../hooks/useStorage';
 import { useTheme } from '../../hooks/useTheme';
 import { Person, Trip } from '../../shared/types';
@@ -70,6 +71,8 @@ function ContactCard({ person, trips, onPress, onLongPress, index = 0, styles }:
           <View style={styles.avatar}>
             {person.photoUri ? (
               <Image source={{ uri: person.photoUri }} style={styles.avatarImage} />
+            ) : isTravelAvatarId(person.avatarId) ? (
+              <TravelAvatar variant={person.avatarId} size={44} />
             ) : (
               <Text style={styles.avatarEmoji}>{person.emoji}</Text>
             )}
