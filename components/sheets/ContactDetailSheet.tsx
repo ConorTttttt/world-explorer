@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, Modal, Pressable, ScrollView, TouchableOpacity, Alert, Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { TravelAvatar, isTravelAvatarId } from '../ui/TravelAvatar';
 import { Person, Trip } from '../../shared/types';
 import {
   BIRTHDAY_SOON_DAYS, daysUntilBirthday, formatBirthday, formatBirthdayCountdown,
@@ -119,6 +120,8 @@ export function ContactDetailSheet({
             <View style={styles.avatar}>
               {person.photoUri ? (
                 <Image source={{ uri: person.photoUri }} style={styles.avatarImage} />
+              ) : isTravelAvatarId(person.avatarId) ? (
+                <TravelAvatar variant={person.avatarId} size={52} />
               ) : (
                 <Text style={styles.avatarEmoji}>{person.emoji}</Text>
               )}
