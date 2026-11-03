@@ -343,7 +343,7 @@ export function flagRepeatedStatementRows(rows: ParsedTransaction[]): ParsedTran
       row.date,
       row.currency.toUpperCase(),
       row.amount.toFixed(2),
-      row.description.trim().replace(/\\s+/g, ' ').toLowerCase(),
+      row.description.trim().replace(/\s+/g, ' ').toLowerCase(),
     ].join('|');
     if (seen.has(signature)) {
       return { ...row, isDuplicate: true, shouldImport: false };
