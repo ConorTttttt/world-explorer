@@ -181,12 +181,27 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
     const parsed = parseAmountInput(amount);
     if (parsed === null || parsed <= 0) return;
 
+    // Editing notes, categories or bill splits must not discard a bank's
+    // exact charge. Changing the amount, date or payment currency invalidates
+    // the saved bank figure and falls back to a fresh historical conversion.
+    const sameBankPayment = !!expense &&
+      expense.amount === parsed && expense.currency === currency &&
+      expense.date === date;
+    const hasBankRate = sameBankPayment &&
+      expense.bankHomeCurrency?.toUpperCase() === homeCurrency &&
+      expense.bankAmountHome !== null &&
+      expense.bankAmountHome !== undefined;
+
     const fields = {
       amount: parsed,
       currency,
-      amountHome: rate !== null ? round2(parsed * rate) : null,
+      amountHome: hasBankRate ? expense.bankAmountHome! :
+        rate !== null ? round2(parsed * rate) : null,
       homeCurrency,
-      exchangeRate: rate,
+      exchangeRate: hasBankRate ? expense.bankExchangeRate ?? rate : rate,
+      bankAmountHome: sameBankPayment ? expense.bankAmountHome : undefined,
+      bankHomeCurrency: sameBankPayment ? expense.bankHomeCurrency : undefined,
+      bankExchangeRate: sameBankPayment ? expense.bankExchangeRate : undefined,
       category,
       notes: notes.trim(),
       date,
