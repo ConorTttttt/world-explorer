@@ -252,7 +252,7 @@ export function planRestore(
 
   if (allowed('countries')) {
     const incoming = backup.sections.countries!;
-    const old = current.countries ?? {};
+    const old: CountryData = current.countries ?? {};
     const c = countBase(Object.keys(old).length, Object.keys(incoming).length);
     const next: CountryData = mode === 'replace' ? { ...incoming } : { ...old };
     if (mode === 'replace') {
@@ -299,7 +299,7 @@ export function planRestore(
   }
 
   if (allowed('packing')) {
-    const old = current.packing ?? { sublists: [], presets: [], lists: [] };
+    const old: PackingBackup = current.packing ?? { sublists: [], presets: [], lists: [] };
     const input = backup.sections.packing!;
     const sub = joinRecords(old.sublists, input.sublists, mode, x => x.id);
     const presets = joinRecords(old.presets, input.presets.map(p => ({
@@ -348,7 +348,7 @@ export function planRestore(
   }
 
   if (allowed('vault')) {
-    const old = current.vault ?? { documents: [], categories: [] };
+    const old: VaultBackup = current.vault ?? { documents: [], categories: [] };
     const incoming = backup.sections.vault!;
     const categories = joinRecords(old.categories, incoming.categories, mode, c => c.id, c => clean(c.label));
     const incomingDocs = incoming.documents.map(d => ({
