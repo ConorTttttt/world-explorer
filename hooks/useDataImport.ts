@@ -23,7 +23,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 function withId(v: unknown): v is Record<string, unknown> {
-  return isRecord(v) && typeof v.id === 'string' && v.id.length > 0;
+  return isRecord(v) && typeof v.id === 'string' && v.id.length > 0 &&
+    v.id.length <= 256 && !['__proto__', 'prototype', 'constructor'].includes(v.id) &&
+    !/[\\/\\\\\\u0000-\\u001f]/.test(v.id);
 }
 function typedList(v: unknown, required: string[]): boolean {
   return Array.isArray(v) && v.every(row =>
@@ -40,7 +42,8 @@ function validCategories(sections: Partial<BackupSections>): boolean {
   if (sections.contacts !== undefined && !typedList(sections.contacts, ['name'])) return false;
   if (sections.trips !== undefined && (
     !typedList(sections.trips, ['name']) ||
-    !sections.trips.every(t => Array.isArray(t.places) && Array.isArray(t.personIds) &&
+    !sections.trips.every(t => /^[a-zA-Z0-9_-]{1,128}$/.test(t.id) &&
+      Array.isArray(t.places) && Array.isArray(t.personIds) &&
       t.places.every(p => isRecord(p) && typeof p.label === 'string' &&
         (!p.photos || Array.isArray(p.photos))))
   )) return false;
@@ -48,11 +51,13 @@ function validCategories(sections: Partial<BackupSections>): boolean {
     !isRecord(sections.packing) || !typedList(sections.packing.sublists, ['name']) ||
     !typedList(sections.packing.presets, ['name']) ||
     !Array.isArray(sections.packing.lists) ||
-    !sections.packing.lists.every(l => isRecord(l) && typeof l.tripId === 'string' && Array.isArray(l.items))
+    !sections.packing.lists.every(l => isRecord(l) && typeof l.tripId === 'string' &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(l.tripId) && Array.isArray(l.items))
   )) return false;
   if (sections.expenses !== undefined && (
     !isRecord(sections.expenses) || !Object.entries(sections.expenses).every(([id, rows]) =>
-      !!id && Array.isArray(rows) && rows.every(e => withId(e) &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(id) && Array.isArray(rows) && rows.every(e => withId(e) &&
+        e.tripId === id &&
         typeof e.tripId === 'string' && typeof e.amount === 'number' &&
         typeof e.currency === 'string' && Array.isArray(e.personIds)))
   )) return false;
