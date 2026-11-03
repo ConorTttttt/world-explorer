@@ -215,16 +215,15 @@ export async function readBackupState(categories: BackupCategory[] = ALL_CATEGOR
     result.expenses = expenses;
   }
   if (selected.has('vault')) {
+    const vaultSettings = read(KEY.vaultSettings) as BackupSections['vault']['settings'];
     result.vault = {
       documents: (read(KEY.documents) ?? []) as BackupSections['vault']['documents'],
       categories: (read(KEY.categories) ?? []) as BackupSections['vault']['categories'],
       emergencyCard: read(KEY.emergency) as BackupSections['vault']['emergencyCard'],
       // Never carry a successful biometric unlock or its timestamp in a backup.
-      settings: read(KEY.vaultSettings) === undefined ? undefined : {
-        ...(read(KEY.vaultSettings) as BackupSections['vault']['settings']),
-        biometricEnabled: false,
-        lastAuthTime: null,
-      } as BackupSections['vault']['settings'],
+      settings: vaultSettings
+        ? { ...vaultSettings, biometricEnabled: false, lastAuthTime: null }
+        : undefined,
     };
   }
   if (selected.has('preferences')) {
