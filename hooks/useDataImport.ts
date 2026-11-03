@@ -94,6 +94,7 @@ function normaliseMediaReferences(backup: PortableBackup, legacy: boolean): Port
       sections.trips = sections.trips.map(t => ({
         ...t,
         coverPhotoUri: mediaRef(t.coverPhotoUri),
+        heroMode: mediaRef(t.coverPhotoUri) ? t.heroMode : (t.heroMode === 'photo' ? 'map' : t.heroMode),
         places: t.places.map(p => ({
           ...p, photos: (p.photos ?? []).map(mediaRef).filter((x): x is string => !!x),
         })),
