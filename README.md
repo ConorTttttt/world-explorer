@@ -43,7 +43,9 @@ reference rate from their transaction date (or the bank's actual Wise rate).
 If historical rates are unavailable offline, imported expenses remain pending
 rather than being silently converted at today's rate. Retry rates from the
 trip's Expenses tab. Trip budgets and reporting currencies are independent:
-changing one trip's currency never changes another trip's totals.
+changing one trip's currency never changes another trip's totals. The
+account-wide default currency is editable under Settings → Money, and Wise's
+actual bank-charged conversion is retained for future currency switches.
 
 **Theming** — Light and dark, following the system scheme until you pick one.
 
