@@ -30,10 +30,6 @@ type PendingRestore = {
 };
 type Busy = 'export' | 'read' | 'restore' | null;
 
-const labels = new Map<BackupCategory, string>(
-  BACKUP_CATEGORIES.map(category => [category.key, category.label])
-);
-
 function formatNumber(value: number): string {
   return value.toLocaleString();
 }
@@ -126,7 +122,7 @@ export function DataSheet({ onClose }: DataSheetProps) {
         setStatus('Invalid or damaged backup. No data was changed.');
         return;
       }
-      const current = await readBackupState();
+      const current = await readBackupState(categories);
       const categories = availableCategories(backup);
       setPending({ backup, current });
       setImportCategories(categories);
