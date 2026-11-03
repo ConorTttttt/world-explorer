@@ -33,8 +33,10 @@ presets ("Beach week", "Ski trip"), drawn into a per-trip packing list. A trip's
 list is a *snapshot*: editing a sub-list later never rewrites the list of a trip
 you've already taken, but the drift is detectable and can be reviewed.
 
-**Import / export** — Back up everything to a JSON file and restore it, including
-data exported from the companion web app.
+**Import / export** — Export everything or selected categories to a portable
+JSON backup, optionally including photographs. Restore by previewing additions
+and duplicates, then choosing merge or replace. Older web-app JSON exports
+are still accepted.
 
 **Theming** — Light and dark, following the system scheme until you pick one.
 
@@ -100,9 +102,31 @@ Everything is persisted to `AsyncStorage` under `we_`-prefixed keys:
 than a copy per hook call — tab screens stay mounted, so per-screen copies would
 drift apart the moment two tabs read the same key.
 
-Backups (`world-explorer-YYYY-MM-DD.json`) carry the seven data keys above; the
-weather caches are left out since they rebuild themselves. Import replaces whole
-keys and rejects a malformed file outright rather than applying half of it.
+Backups (`world-explorer-YYYY-MM-DD.json`, v2) can include countries, cities,
+contacts, trips, packing, expenses, documents and preferences. Users choose
+individual sections or all sections, and whether to embed photographs. Vault
+PDFs are included whenever the Document Vault section is selected. Image/PDF
+contents are stored as portable base64 assets, not phone-specific paths; on
+restore they are written to this device's permanent app storage. Photos are
+excluded by default to keep backups smaller. The combined embedded media
+limit is 200 MB; split large backups by category if needed.
+
+Before import the app previews incoming records, additions, changes and
+duplicates. Merge updates matching records while preserving their stable IDs;
+replace discards records in selected categories. Related items in other
+categories may reference imported contacts and trips, so include those
+sections together for a full transfer. Imports re-read the current state,
+stage attachments first, and attempt to roll back changes if a write fails.
+Older seven-key backups are accepted, but their original-device photo URIs
+cannot be restored on another phone.
+
+**Security:** Backups are unencrypted JSON. A backup containing vault records,
+document PDFs or photographs must be stored securely. Biometric unlock
+timestamps and installed GGUF model weights are never exported, and cached
+weather, exchange rates and other regenerable data are excluded.
+
+Run focused backup merge tests with `npm run test:backups` (Node's built-in
+assertions and TypeScript transpilation, not a type-check step).
 
 ## Network use
 
