@@ -148,7 +148,7 @@ function mergeTrip(current: Trip, incoming: Trip): Trip {
     const previous = current.places.find(p =>
       p.type === place.type && p.countryCode === place.countryCode &&
       p.label === place.label && p.date === place.date
-    ) ?? current.places[i];
+    ) ?? (current.places[i]?.label === place.label ? current.places[i] : undefined);
     return {
       ...previous, ...place,
       photos: place.photos?.length ? place.photos : (previous?.photos ?? []),
@@ -201,7 +201,7 @@ function joinRecords<T>(
     const key = identity(row);
     if (key && !byIdentity.has(key)) byIdentity.set(key, i);
   });
-  const ids: Record<string, string> = {};
+  const ids: Record<string, string> = Object.create(null);
 
   incoming.forEach(row => {
     const originalId = id(row);
@@ -243,8 +243,8 @@ export function planRestore(
 ): RestorePlan {
   const sections: Partial<BackupSections> = {};
   const counts: Partial<Record<BackupCategory, SectionCounts>> = {};
-  const personIdMap: Record<string, string> = {};
-  const tripIdMap: Record<string, string> = {};
+  const personIdMap: Record<string, string> = Object.create(null);
+  const tripIdMap: Record<string, string> = Object.create(null);
   const allowed = (key: BackupCategory) => selected.includes(key) && backup.sections[key] !== undefined;
 
   if (allowed('countries')) {
@@ -325,7 +325,7 @@ export function planRestore(
 
   if (allowed('expenses')) {
     const old = current.expenses ?? {};
-    const next: Record<string, TripExpense[]> = mode === 'merge' ? { ...old } : {};
+    const next: Record<string, TripExpense[]> = Object.assign(Object.create(null), mode === 'merge' ? old : {});
     const c = countBase(sectionCount('expenses', old), sectionCount('expenses', backup.sections.expenses!));
     if (mode === 'replace') c.replaced = c.existing;
     for (const [originalTripId, expenses] of Object.entries(backup.sections.expenses!)) {
@@ -376,10 +376,10 @@ export function planRestore(
       replaced: docs.counts.replaced + categories.counts.replaced,
     };
     if (incoming.emergencyCard) {
-      if (!old.emergencyCard || mode === 'replace') counts.vault.added!++;
+      if (!old.emergencyCard || mode === 'replace') counts.vault.added++;
       else if (JSON.stringify(old.emergencyCard) === JSON.stringify(incoming.emergencyCard))
-        counts.vault.skipped!++;
-      else counts.vault.updated!++;
+        counts.vault.skipped++;
+      else counts.vault.updated++;
     }
   }
 
