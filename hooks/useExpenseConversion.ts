@@ -103,24 +103,31 @@ export function useExpenseConversion(
     const run = async () => {
       const converted = new Map(direct);
 
-      for (const [date, group] of groups) {
-        if (cancelled) break;
-        try {
-          const rates = await getRatesForDate(target, date);
-          group.forEach(expense => {
-            const rate = convertAmount(1, expense.currency, target, rates);
-            if (Number.isFinite(rate) && rate > 0) {
-              converted.set(expense.id, {
-                amountHome: round2(expense.amount * rate),
-                rate, original: expense,
-              });
-            }
-          });
-        } catch {
-          // Offline or unsupported currency: keep amounts pending and make
-          // the Retry control available once the first attempt finishes.
+      // Match the importer: a small parallel pool for many dates, without
+      // hammering the free exchange-rate API or blocking the review screen.
+      const jobs = Array.from(groups);
+      let jobIndex = 0;
+      const worker = async () => {
+        while (!cancelled && jobIndex < jobs.length) {
+          const [date, group] = jobs[jobIndex++];
+          try {
+            const rates = await getRatesForDate(target, date);
+            group.forEach(expense => {
+              const rate = convertAmount(1, expense.currency, target, rates);
+              if (Number.isFinite(rate) && rate > 0) {
+                converted.set(expense.id, {
+                  amountHome: round2(expense.amount * rate),
+                  rate, original: expense,
+                });
+              }
+            });
+          } catch {
+            // Offline or unsupported currency: keep amounts pending and make
+            // the Retry control available once the first attempt finishes.
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, () => worker()));
 
       completed = true;
       if (!cancelled && converted.size) {
