@@ -68,6 +68,10 @@ export async function refreshStorage(keys: string[]): Promise<void> {
         console.error(err);
         return;
       }
+    } else {
+      // A selective replace can remove a key (for example old trip expenses).
+      // Drop the cached value as well so mounted screens don't show stale data.
+      cache.delete(key);
     }
     loadedKeys.add(key);
     emit(key);
