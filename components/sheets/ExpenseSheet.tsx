@@ -13,11 +13,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { randomUUID } from 'expo-crypto';
 import { EXPENSE_CATEGORIES, useExpenses, useUserSettings } from '../../hooks/useExpenses';
+import { reportingCurrencyForTrip } from '../../shared/utils/expenseCurrency';
 import { useTheme } from '../../hooks/useTheme';
 import { ExpenseCategory, Person, Trip, TripExpense } from '../../shared/types';
 import { formatISODate, parseISODate } from '../../shared/utils/calendar';
 import {
-  CURRENCY_SYMBOLS, convertAmount, formatAmount, getRatesWithCache,
+  CURRENCY_SYMBOLS, convertAmount, formatAmount, getRatesForDate,
 } from '../../shared/utils/currency';
 import {
   EXPENSE_CATEGORY_META, formatExpenseDay, nearestStopLabel, parseAmountInput,
@@ -81,8 +82,8 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
   const insets = useSafeAreaInsets();
 
   const [, setExpenses] = useExpenses(trip.id);
-  const [settings, setSettings] = useUserSettings();
-  const homeCurrency = settings.homeCurrency;
+  const [settings] = useUserSettings();
+  const homeCurrency = reportingCurrencyForTrip(trip, settings.homeCurrency);
 
   // `undefined` rather than null, to match the ref type the input declares.
   const amountRef = useRef<TextInput | undefined>(undefined);
@@ -129,7 +130,7 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
     setRate(null);
     setRateFailed(false);
 
-    getRatesWithCache(homeCurrency)
+    getRatesForDate(homeCurrency, date)
       .then(rates => {
         if (cancelled) return;
         const converted = convertAmount(1, currency, homeCurrency, rates);
@@ -145,7 +146,7 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
     return () => {
       cancelled = true;
     };
-  }, [currency, homeCurrency]);
+  }, [currency, homeCurrency, date]);
 
   // Only contacts tagged on this trip: they're the ones who could have been
   // there to share the bill.
@@ -205,19 +206,10 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
 
     lastCategory = category;
 
-    // Keeps the currency totals are reported in aligned with the one the trip's
-    // budget is stated in — comparing spend against a budget in another
-    // currency would be meaningless arithmetic. The budget sheet sets both
-    // together, so this only ever catches a trip budgeted some other way.
-    const budgetCurrency = trip.budgetCurrency;
-    if (budgetCurrency && budgetCurrency !== homeCurrency) {
-      setSettings(prev => ({ ...prev, homeCurrency: budgetCurrency }));
-    }
-
     onClose();
   }, [
     amount, category, currency, date, expense, homeCurrency, notes, onClose, payerId,
-    personIds, rate, setExpenses, setSettings, stopLabel, trip.budgetCurrency, trip.id,
+    personIds, rate, setExpenses, stopLabel, trip.id,
   ]);
 
   const splitLabel =
