@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { randomUUID } from 'expo-crypto';
 import { EXPENSE_CATEGORIES, useExpenses, useUserSettings } from '../../hooks/useExpenses';
-import { reportingCurrencyForTrip } from '../../shared/utils/expenseCurrency';
+import { actualBankConversion, reportingCurrencyForTrip } from '../../shared/utils/expenseCurrency';
 import { useTheme } from '../../hooks/useTheme';
 import { ExpenseCategory, Person, Trip, TripExpense } from '../../shared/types';
 import { formatISODate, parseISODate } from '../../shared/utils/calendar';
@@ -187,18 +187,17 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
     const sameBankPayment = !!expense &&
       expense.amount === parsed && expense.currency === currency &&
       expense.date === date;
-    const hasBankRate = sameBankPayment &&
-      expense?.bankHomeCurrency?.toUpperCase() === homeCurrency &&
-      expense?.bankAmountHome !== null &&
-      expense?.bankAmountHome !== undefined;
+    const bankRate = sameBankPayment && expense
+      ? actualBankConversion(expense, homeCurrency)
+      : null;
 
     const fields = {
       amount: parsed,
       currency,
-      amountHome: hasBankRate ? (expense?.bankAmountHome ?? null) :
+      amountHome: bankRate ? bankRate.amountHome :
         rate !== null ? round2(parsed * rate) : null,
       homeCurrency,
-      exchangeRate: hasBankRate ? (expense?.bankExchangeRate ?? rate) : rate,
+      exchangeRate: bankRate ? bankRate.exchangeRate : rate,
       bankAmountHome: sameBankPayment ? expense?.bankAmountHome : undefined,
       bankHomeCurrency: sameBankPayment ? expense?.bankHomeCurrency : undefined,
       bankExchangeRate: sameBankPayment ? expense?.bankExchangeRate : undefined,
