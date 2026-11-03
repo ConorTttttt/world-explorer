@@ -5,7 +5,7 @@ import {
   RestoreMode, RestorePlan, planRestore, sectionCount,
 } from '../shared/utils/backupPlanning';
 import { cleanupBackupFiles, embedBackupMedia, materialiseBackupMedia } from '../shared/utils/backupMedia';
-import { CityMark, CountryData, Person, Trip, VaultDocument } from '../shared/types';
+import { CityMark, CountryData, Person, Trip } from '../shared/types';
 
 /** Only permanent user data. Ephemeral caches and GB-sized model weights are excluded. */
 const KEY = {
@@ -161,17 +161,24 @@ export function parseBackup(raw: unknown): PortableBackup | null {
   }, true);
 }
 
-async function readStored(key: string): Promise<unknown | undefined> {
-  const raw = await AsyncStorage.getItem(key);
-  if (raw === null) return undefined;
-  try { return JSON.parse(raw); }
-  catch { throw new Error(`Stored data in ${key} is damaged. Export stopped to avoid losing it.`); }
-}
+/** Snapshot used by preview and restore; unrelated categories need not load. */
+export async function readBackupState(categories: BackupCategory[] = ALL_CATEGORIES): Promise<Partial<BackupSections>> {
+  const selected = new Set(categories);
+  const keys: string[] = [];
+  const add = (...k: string[]) => keys.push(...k);
+  if (selected.has('countries')) add(KEY.countries);
+  if (selected.has('cities')) add(KEY.cities);
+  if (selected.has('contacts')) add(KEY.contacts);
+  if (selected.has('trips')) add(KEY.trips);
+  if (selected.has('packing')) add(KEY.sublists, KEY.presets, KEY.lists);
+  if (selected.has('vault')) add(KEY.documents, KEY.categories, KEY.emergency, KEY.vaultSettings);
+  if (selected.has('preferences')) add(
+    KEY.userSettings, KEY.themeMode, KEY.mapView, KEY.contactsSort, KEY.quizBest
+  );
 
-/** Snapshot used both by preview and restore; no writes occur here. */
-export async function readBackupState(): Promise<Partial<BackupSections>> {
-  const expenseKeys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(EXPENSE_PREFIX));
-  const keys = Object.values(KEY) as string[];
+  const expenseKeys = selected.has('expenses')
+    ? (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(EXPENSE_PREFIX))
+    : [];
   const pairs = await AsyncStorage.multiGet([...keys, ...expenseKeys]);
   const stored = new Map<string, unknown>();
   for (const [key, raw] of pairs) {
@@ -180,38 +187,50 @@ export async function readBackupState(): Promise<Partial<BackupSections>> {
     catch { throw new Error(`Stored data in ${key} is damaged. Back up or repair it before continuing.`); }
   }
   const read = (key: string) => stored.get(key);
-  const expenses: BackupSections['expenses'] = {};
-  for (const key of expenseKeys) {
-    const value = read(key);
-    if (!Array.isArray(value)) throw new Error(`Expense data in ${key} is damaged.`);
-    expenses[key.slice(EXPENSE_PREFIX.length)] = value;
-  }
-  const preferences: BackupSections['preferences'] = {};
-  if (read(KEY.userSettings) !== undefined) preferences.userSettings = read(KEY.userSettings) as BackupSections['preferences']['userSettings'];
-  if (read(KEY.themeMode) !== undefined) preferences.themeMode = read(KEY.themeMode) as string;
-  if (read(KEY.mapView) !== undefined) preferences.mapView = read(KEY.mapView) as string;
-  if (read(KEY.contactsSort) !== undefined) preferences.contactsSort = read(KEY.contactsSort);
-  if (read(KEY.quizBest) !== undefined) preferences.quizBest = read(KEY.quizBest);
-
-  return {
-    countries: (read(KEY.countries) ?? {}) as BackupSections['countries'],
-    cities: (read(KEY.cities) ?? []) as BackupSections['cities'],
-    contacts: (read(KEY.contacts) ?? []) as BackupSections['contacts'],
-    trips: (read(KEY.trips) ?? []) as BackupSections['trips'],
-    packing: {
+  const result: Partial<BackupSections> = {};
+  if (selected.has('countries')) result.countries = (read(KEY.countries) ?? {}) as BackupSections['countries'];
+  if (selected.has('cities')) result.cities = (read(KEY.cities) ?? []) as BackupSections['cities'];
+  if (selected.has('contacts')) result.contacts = (read(KEY.contacts) ?? []) as BackupSections['contacts'];
+  if (selected.has('trips')) result.trips = (read(KEY.trips) ?? []) as BackupSections['trips'];
+  if (selected.has('packing')) {
+    result.packing = {
       sublists: (read(KEY.sublists) ?? []) as BackupSections['packing']['sublists'],
       presets: (read(KEY.presets) ?? []) as BackupSections['packing']['presets'],
       lists: (read(KEY.lists) ?? []) as BackupSections['packing']['lists'],
-    },
-    expenses,
-    vault: {
+    };
+  }
+  if (selected.has('expenses')) {
+    const expenses: BackupSections['expenses'] = {};
+    for (const key of expenseKeys) {
+      const value = read(key);
+      if (!Array.isArray(value)) throw new Error(`Expense data in ${key} is damaged.`);
+      expenses[key.slice(EXPENSE_PREFIX.length)] = value;
+    }
+    result.expenses = expenses;
+  }
+  if (selected.has('vault')) {
+    result.vault = {
       documents: (read(KEY.documents) ?? []) as BackupSections['vault']['documents'],
       categories: (read(KEY.categories) ?? []) as BackupSections['vault']['categories'],
       emergencyCard: read(KEY.emergency) as BackupSections['vault']['emergencyCard'],
-      settings: read(KEY.vaultSettings) as BackupSections['vault']['settings'],
-    },
-    preferences,
-  };
+      // Never carry a successful biometric unlock or its timestamp in a backup.
+      settings: read(KEY.vaultSettings) === undefined ? undefined : {
+        ...(read(KEY.vaultSettings) as BackupSections['vault']['settings']),
+        biometricEnabled: false,
+        lastAuthTime: null,
+      } as BackupSections['vault']['settings'],
+    };
+  }
+  if (selected.has('preferences')) {
+    const preferences: BackupSections['preferences'] = {};
+    if (read(KEY.userSettings) !== undefined) preferences.userSettings = read(KEY.userSettings) as BackupSections['preferences']['userSettings'];
+    if (read(KEY.themeMode) !== undefined) preferences.themeMode = read(KEY.themeMode) as string;
+    if (read(KEY.mapView) !== undefined) preferences.mapView = read(KEY.mapView) as string;
+    if (read(KEY.contactsSort) !== undefined) preferences.contactsSort = read(KEY.contactsSort);
+    if (read(KEY.quizBest) !== undefined) preferences.quizBest = read(KEY.quizBest);
+    result.preferences = preferences;
+  }
+  return result;
 }
 
 export function availableCategories(backup: PortableBackup): BackupCategory[] {
@@ -230,7 +249,7 @@ export async function exportAppData(
   includePhotos = false
 ): Promise<PortableBackup> {
   if (categories.length === 0) throw new Error('Select at least one category to export.');
-  const stored = await readBackupState();
+  const stored = await readBackupState(categories);
   const sections: Partial<BackupSections> = {};
   categories.forEach(key => {
     (sections as Record<string, unknown>)[key] = stored[key];
@@ -302,7 +321,7 @@ export async function restoreBackup(
 ): Promise<RestorePlan> {
   const selected = categories.filter(key => backup.sections[key] !== undefined);
   if (!selected.length) throw new Error('Select at least one included category.');
-  const current = await readBackupState();
+  const current = await readBackupState(selected);
   const plan = planRestore(backup, current, selected, mode);
   const materialized = await materialiseBackupMedia(backup, plan.sections);
   const writes = serializeSections(materialized.sections);
