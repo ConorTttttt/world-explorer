@@ -74,7 +74,9 @@ docs/                      standalone technical notes
   budget currency is also its expense reporting currency and does not change
   the global default or other trips. Possible bank-import duplicates are
   deselected by default; the review screen permits explicit override. Pending
-  historical FX conversions are retried from Expenses.
+  historical FX conversions are retried from Expenses. Bank-quoted Wise
+  conversion amounts are retained separately from display conversions. The
+  default currency is editable under Settings → Money.
 - **Contacts** — people met, tagged by where you met them, nationality, residence.
 - **Analytics** — countries/continents visited with drill-down lists.
 - **Packing** — reusable sub-lists combined into presets, drawn into a per-trip
