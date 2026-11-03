@@ -36,6 +36,17 @@ you've already taken, but the drift is detectable and can be reviewed.
 **Import / export** — Back up everything to a JSON file and restore it, including
 data exported from the companion web app.
 
+**Bank statements** — Import Monzo, Revolut (CSV or XLSX) and Wise transactions
+into a trip. Transfers, refunds and possible duplicates are skipped by default
+but can be selected explicitly during review. Foreign purchases use the ECB
+reference rate from their transaction date (or the bank's actual Wise rate).
+If historical rates are unavailable offline, imported expenses remain pending
+rather than being silently converted at today's rate. Retry rates from the
+trip's Expenses tab. Trip budgets and reporting currencies are independent:
+changing one trip's currency never changes another trip's totals. The
+account-wide default currency is editable under Settings → Money, and Wise's
+actual bank-charged conversion is retained for future currency switches.
+
 **Theming** — Light and dark, following the system scheme until you pick one.
 
 ## Requirements
@@ -103,6 +114,10 @@ drift apart the moment two tabs read the same key.
 Backups (`world-explorer-YYYY-MM-DD.json`) carry the seven data keys above; the
 weather caches are left out since they rebuild themselves. Import replaces whole
 keys and rejects a malformed file outright rather than applying half of it.
+
+Run `npm run test:banking` for the bank import, historical FX conversion and
+trip currency regression suite. This transpiles TypeScript for Node's built-in
+assertions without running a type checker.
 
 ## Network use
 

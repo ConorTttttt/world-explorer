@@ -321,10 +321,36 @@ function buildTransaction(
     id: randomUUID(),
     // Excluded rows are off by default but still listed — the user may well
     // want the cash withdrawal that paid for a week of street food.
-    shouldImport: !fields.isExcludedType,
+    shouldImport: !fields.isExcludedType && !duplicate,
     isDuplicate: !!duplicate,
     duplicateExpenseId: duplicate?.id ?? null,
   };
+}
+
+/**
+ * Also catch repeated rows inside the selected file. Repeated imports are
+ * checked against saved expenses by buildTransaction; this second pass catches
+ * rows duplicated inside an export before any of them have been saved.
+ *
+ * The merchant description is included here to avoid treating two unrelated
+ * same-priced purchases on the same day as an in-file duplicate. A flagged row
+ * is deselected by default but can be explicitly imported in the review UI.
+ */
+export function flagRepeatedStatementRows(rows: ParsedTransaction[]): ParsedTransaction[] {
+  const seen = new Set<string>();
+  return rows.map(row => {
+    const signature = [
+      row.date,
+      row.currency.toUpperCase(),
+      row.amount.toFixed(2),
+      row.description.trim().replace(/\s+/g, ' ').toLowerCase(),
+    ].join('|');
+    if (seen.has(signature)) {
+      return { ...row, isDuplicate: true, shouldImport: false };
+    }
+    seen.add(signature);
+    return row;
+  });
 }
 
 /* -------------------------------------------------------------------------- */

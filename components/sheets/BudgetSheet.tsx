@@ -23,7 +23,7 @@ export interface BudgetResult {
 
 interface BudgetSheetProps {
   budget: number | null;
-  /** Falls back to the home currency when the trip has no budget yet. */
+  /** Falls back to the default currency when the trip has no budget yet. */
   currency: string;
   categoryBudgets: Partial<Record<ExpenseCategory, number>>;
   onSave: (result: BudgetResult) => void;
@@ -101,7 +101,7 @@ export function BudgetSheet({
                 just the budget's — comparing a budget against spend converted
                 into a different currency would be meaningless. */}
             <CurrencyPicker
-              label="Home currency"
+              label="Trip currency"
               value={selectedCurrency}
               onChange={setSelectedCurrency}
             />

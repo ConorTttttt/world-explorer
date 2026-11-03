@@ -8,6 +8,7 @@ import Constants from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { DataSheet } from '../../components/sheets/DataSheet';
+import { CurrencyPicker } from '../../components/ui/CurrencyPicker';
 import { clearNominatimCache } from '../../shared/utils/nominatim';
 import { useVaultSettings } from '../../hooks/useVault';
 import { useModelProjector, useModelWeights } from '../../hooks/useLlamaModel';
@@ -132,13 +133,14 @@ export default function SettingsScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const [vaultSettings, setVaultSettings] = useVaultSettings();
-  const [userSettings] = useUserSettings();
+  const [userSettings, setUserSettings] = useUserSettings();
   const home = userSettings.homeLocation;
 
   const [weights] = useModelWeights();
   const [projector] = useModelProjector();
 
   const [showData, setShowData] = useState(false);
+  const [showCurrencies, setShowCurrencies] = useState(false);
 
   /**
    * Says which half is installed rather than just "on", because the two do
@@ -204,6 +206,31 @@ export default function SettingsScreen() {
             onPress={() => router.push('/settings/home')}
             styles={styles}
           />
+        </Section>
+
+        <Section label="Money" styles={styles}>
+          <SettingsRow
+            label="Default currency"
+            icon="💱"
+            value={userSettings.homeCurrency}
+            onPress={() => setShowCurrencies(open => !open)}
+            styles={styles}
+          />
+          {showCurrencies && (
+            <View style={styles.currencyChooser}>
+              <CurrencyPicker
+                value={userSettings.homeCurrency}
+                onChange={currency => {
+                  setUserSettings(prev => ({ ...prev, homeCurrency: currency }));
+                  setShowCurrencies(false);
+                }}
+              />
+              <Text style={styles.currencyHint}>
+                Used for trips without their own budget currency. Trips with a
+                separate currency keep their existing totals and budgets.
+              </Text>
+            </View>
+          )}
         </Section>
 
         <Section label="Security & Documents" styles={styles}>
@@ -326,5 +353,10 @@ function createStyles(colors: ColorTokens) {
     rowChevron: { fontSize: 18, lineHeight: 20, color: colors.textMuted },
     rowTrailing: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
     rowValue: { flexShrink: 1, fontFamily: fonts.body, fontSize: 13, color: colors.textMuted },
+    currencyChooser: { paddingHorizontal: spacing.md, paddingTop: spacing.sm },
+    currencyHint: {
+      fontFamily: fonts.body, fontSize: 11, lineHeight: 16,
+      color: colors.textMuted, marginTop: spacing.xs,
+    },
   });
 }

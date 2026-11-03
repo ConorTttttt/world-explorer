@@ -11,7 +11,7 @@ travel tracker. Everything lives on the device: no account, no server, no sync.
 | Routing | `expo-router` v6, file-based, **typed routes enabled** |
 | Target | Android via **Expo Go** (dev-tested on a Samsung Galaxy S23+); iOS works too |
 | State | React hooks + `AsyncStorage`; no Redux/Zustand/React Query |
-| Tests | none — there is no test runner, linter, or CI in this repo |
+| Tests | `npm run test:banking` uses Node assertions over transpiled TS; no CI/linter |
 | VCS | not a git repository |
 
 ## Commands
@@ -21,10 +21,12 @@ npm install
 npm start          # Expo dev server; scan the QR with Expo Go
 npm run android    # launch into an Android emulator/device
 npm run ios        # iOS simulator (macOS only)
+npm run test:banking  # pure banking regression tests (not type checking)
 ```
 
-There is no `test`, `lint`, or `build` script. **Do not run `tsc` / `npx tsc --noEmit`
-or any other type-check command** — this is a standing instruction from the repo
+There is no general `test`, `lint`, or `build` script. `test:banking`
+transpiles targeted files for Node assertions without type checking.
+**Do not run `tsc` / `npx tsc --noEmit` or any other type-check command** — this is a standing instruction from the repo
 owner. Verify correctness by reading the code and, where a library's behaviour is in
 question, its type definitions under `node_modules/`.
 
@@ -67,8 +69,14 @@ docs/                      standalone technical notes
 - **Trips** — multi-stop trips with dates, notes, day journal entries, photos,
   transport modes and which contacts were present. Status (`planned` / `active` /
   `completed`) follows the dates unless pinned.
-- **Expenses & budget** — per-trip expenses with categories, currency conversion,
-  splits between contacts, and settlement suggestions.
+- **Expenses & budget** — per-trip expenses with categories, transaction-date
+  FX conversion, splits between contacts, and settlement suggestions. A trip's
+  budget currency is also its expense reporting currency and does not change
+  the global default or other trips. Possible bank-import duplicates are
+  deselected by default; the review screen permits explicit override. Pending
+  historical FX conversions are retried from Expenses. Bank-quoted Wise
+  conversion amounts are retained separately from display conversions. The
+  default currency is editable under Settings → Money.
 - **Contacts** — people met, tagged by where you met them, nationality, residence.
 - **Analytics** — countries/continents visited with drill-down lists.
 - **Packing** — reusable sub-lists combined into presets, drawn into a per-trip

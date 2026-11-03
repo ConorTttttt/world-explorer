@@ -22,6 +22,7 @@ import { Person, Trip, TripExpense } from '../../shared/types';
 import { IMPORT_TEMP_KEY, pickAndParseStatement } from '../../shared/utils/bankImportFile';
 import type { ImportSource } from '../../shared/utils/bankImportFile';
 import { formatAmount } from '../../shared/utils/currency';
+import { expensesForCurrency, reportingCurrencyForTrip } from '../../shared/utils/expenseCurrency';
 import { formatExpenseDay, groupExpensesByDay } from '../../shared/utils/expenses';
 import { ColorTokens, darkColors, fonts, gradientColors, spacing } from '../../theme';
 
@@ -50,7 +51,7 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
   const insets = useSafeAreaInsets();
 
   const [expenses, setExpenses, expensesLoaded] = useExpenses(trip.id);
-  const [settings, setSettings] = useUserSettings();
+  const [settings] = useUserSettings();
   const [people] = useStorage<Person[]>('we_people', []);
   // The trip arrives as a prop, but saving the budget writes back to the list
   // it came from — the same shared key the detail screen reads.
@@ -63,14 +64,20 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
   const [importing, setImporting] = useState(false);
   const router = useRouter();
 
-  const homeCurrency = settings.homeCurrency;
+  // Budget currency belongs to this trip; don't overwrite the global default
+  // when another trip is budgeted in a different currency.
+  const homeCurrency = reportingCurrencyForTrip(trip, settings.homeCurrency);
   const budget = trip.budget ?? null;
-  // Kept aligned by the budget sheet, which sets both at once; the fallback
-  // covers trips budgeted before the currency was ever recorded.
-  const budgetCurrency = trip.budgetCurrency || homeCurrency;
+  const budgetCurrency = homeCurrency;
 
-  const spent = useMemo(() => getTotalSpent(expenses), [expenses]);
-  const groups = useMemo(() => groupExpensesByDay(expenses), [expenses]);
+  // While historic rates are loading, never add an old GBP amount into a
+  // newly EUR-denominated total or display it under the wrong currency label.
+  const displayExpenses = useMemo(
+    () => expensesForCurrency(expenses, homeCurrency),
+    [expenses, homeCurrency]
+  );
+  const spent = useMemo(() => getTotalSpent(displayExpenses), [displayExpenses]);
+  const groups = useMemo(() => groupExpensesByDay(displayExpenses), [displayExpenses]);
 
   // Imported expenses arrive with no home-currency figure. This fills them in
   // at the rate of the day each one happened, which is what makes them count
@@ -87,29 +94,11 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
         )
       );
 
-      // The picker sets the currency totals are reported in, not just the
-      // budget's.
-      if (currency !== homeCurrency) {
-        setSettings(prev => ({ ...prev, homeCurrency: currency }));
-
-        // Every logged expense's amountHome was converted against the old
-        // currency, so "Spent" would otherwise keep showing that stale figure
-        // under the new currency's label. Clearing it hands the expense back
-        // to useExpenseConversion, which re-derives it at this transaction's
-        // own day's rate — the same path an imported expense's first
-        // conversion already goes through.
-        setExpenses(prev =>
-          prev.map(expense =>
-            expense.homeCurrency === currency
-              ? expense
-              : { ...expense, amountHome: null, homeCurrency: currency, exchangeRate: null }
-          )
-        );
-      }
-
+      // Revaluation is handled by useExpenseConversion whenever this trip's
+      // reporting currency changes. Other trips remain untouched.
       setEditingBudget(false);
     },
-    [homeCurrency, setExpenses, setSettings, setTrips, trip.id]
+    [setTrips, trip.id]
   );
 
   /**
@@ -119,8 +108,8 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
   const handleImportSource = useCallback(
     async (source: ImportSource) => {
       setImportOpen(false);
-      // Covers both halves of the wait: reading the file, then fetching the
-      // day's rates so the review screen can show what each row cost at home.
+      // Covers both halves of the wait: reading the file, then fetching
+      // transaction-date rates for an accurate preview.
       setImporting(true);
 
       let result;
@@ -222,11 +211,20 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
           {/* Says why a figure is missing while it's still missing, rather than
               leaving a row of dashes with no explanation. */}
           {conversion.pendingCount > 0 && (
-            <Text style={styles.converting} numberOfLines={1}>
-              {conversion.isConverting || !conversion.hasTried
-                ? `Converting ${conversion.pendingCount}…`
-                : `${conversion.pendingCount} not converted`}
-            </Text>
+            <TouchableOpacity
+              style={{ flex: 1 }}
+              disabled={conversion.isConverting || !conversion.hasTried}
+              onPress={conversion.retry}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`${conversion.pendingCount} expenses pending conversion. Retry exchange rates.`}
+            >
+              <Text style={styles.converting} numberOfLines={1}>
+                {conversion.isConverting || !conversion.hasTried
+                  ? `Converting ${conversion.pendingCount}…`
+                  : `${conversion.pendingCount} not converted · Retry rates`}
+              </Text>
+            </TouchableOpacity>
           )}
 
           <TouchableOpacity
@@ -249,7 +247,7 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
         />
 
         <CategoryBudgetList
-          expenses={expenses}
+          expenses={displayExpenses}
           currency={budgetCurrency}
           categoryBudgets={trip.categoryBudgets ?? {}}
         />
@@ -267,7 +265,7 @@ export function ExpensesTab({ trip, onScroll, contentPaddingTop = 0 }: ExpensesT
             <View key={group.date || 'undated'} style={styles.daySection}>
               <View style={styles.dayHeader}>
                 <Text style={styles.dayHeading}>{formatExpenseDay(group.date)}</Text>
-                <Text style={styles.dayTotal}>{formatAmount(group.total, homeCurrency)}</Text>
+                <Text style={styles.dayTotal}>{formatAmount(group.total, budgetCurrency)}</Text>
               </View>
 
               {group.expenses.map(expense => (

@@ -437,71 +437,76 @@ function round2(value: number): number {
 }
 
 /**
- * Fills in the home-currency figure for a freshly parsed bank statement, so the
- * review screen can show what each row will actually cost before any of it is
- * imported.
+ * Converts a bank statement using the rate for each transaction's date.
  *
- * One set of rates for the whole file, fetched once: a statement is dozens of
- * rows and a request per row would be both slow and rude to a free API. That
- * makes this today's rate rather than the rate on each transaction's own day —
- * a deliberate trade for the preview. useExpenseConversion re-derives every
- * imported expense at its own day's fixing afterwards, which is the figure the
- * totals end up using.
+ * The bank-provided Wise amount takes priority when it is already denominated
+ * in the selected reporting currency. Other rows use ECB reference rates from
+ * Frankfurter: one fetch per distinct date, with three concurrent requests
+ * at most. Past rates are cached indefinitely by getRatesForDate().
  *
- * Rows that already carry a rate from the file — Wise states what it charged —
- * are returned untouched, because nothing we could look up would beat it.
- * Rows the rates don't cover keep a null `amountHome`; that's the signal the
- * review screen turns into "Rate unavailable" rather than a quiet zero.
+ * A failed lookup leaves amountHome null rather than silently substituting
+ * today's rate. useExpenseConversion retries those rows on the trip's expenses
+ * tab when connectivity returns.
  */
 export async function convertTransactions(
   transactions: ParsedTransaction[],
-  homeCurrency: string
+  homeCurrency: string,
+  rateLookup: typeof getRatesForDate = getRatesForDate
 ): Promise<ParsedTransaction[]> {
   const home = homeCurrency.toUpperCase();
-  const needsRate = transactions.filter(t => t.rateSource === null);
-  if (needsRate.length === 0) return transactions;
+  const result: ParsedTransaction[] = transactions.map(transaction => {
+    // A bank-provided actual conversion beats a reference-rate estimate.
+    if (transaction.rateSource === 'file' &&
+        transaction.homeCurrency.toUpperCase() === home &&
+        transaction.amountHome !== null) return transaction;
 
-  // Nothing to download when every unconverted row is already in the home
-  // currency — a whole domestic statement shouldn't touch the network.
-  const foreign = needsRate.some(t => t.currency.toUpperCase() !== home);
+    const stamped = { ...transaction, homeCurrency: home };
+    if (transaction.currency.toUpperCase() === home) {
+      return { ...stamped, amountHome: round2(transaction.amount),
+        exchangeRate: 1, rateSource: 'api' as const };
+    }
+    return { ...stamped, amountHome: null, exchangeRate: null, rateSource: null };
+  });
 
-  let rates: CurrencyCache | null = null;
-  if (foreign) {
-    try {
-      rates = await getRatesWithCache(home);
-    } catch {
-      // Offline with nothing cached. Same-currency rows below still convert;
-      // the rest stay null and say so.
+  const groups = new Map<string, number[]>();
+  result.forEach((transaction, i) => {
+    if (transaction.rateSource !== null) return;
+    // A bad/missing date must never be treated as today's rate.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(transaction.date)) return;
+    const rows = groups.get(transaction.date) ?? [];
+    rows.push(i);
+    groups.set(transaction.date, rows);
+  });
+
+  const jobs = Array.from(groups);
+  let nextJob = 0;
+  const today = todayString();
+  async function worker(): Promise<void> {
+    while (nextJob < jobs.length) {
+      const job = jobs[nextJob++];
+      const [date, indices] = job;
+      try {
+        const rates = await rateLookup(home, date);
+        const source: 'api' | 'cache' =
+          date < today || isFresh(rates) ? 'api' : 'cache';
+        indices.forEach(index => {
+          const t = result[index];
+          const rate = convertAmount(1, t.currency, home, rates);
+          if (!Number.isFinite(rate) || rate <= 0) return;
+          result[index] = {
+            ...t,
+            amountHome: round2(t.amount * rate),
+            exchangeRate: rate,
+            rateSource: source,
+          };
+        });
+      } catch {
+        // Offline, unsupported currency or missing historical rate: leave
+        // original amounts untouched and explicitly mark conversions pending.
+      }
     }
   }
 
-  // getRatesWithCache falls back to a stale cache when the network is down, so
-  // what came back isn't necessarily fresh — and a rate more than a day old is
-  // worth labelling as such rather than passing off as today's.
-  const source: 'api' | 'cache' = rates && isFresh(rates) ? 'api' : 'cache';
-
-  return transactions.map(transaction => {
-    if (transaction.rateSource !== null) return transaction;
-
-    const stamped = { ...transaction, homeCurrency: home };
-
-    if (transaction.currency.toUpperCase() === home) {
-      // No conversion happened, so there's no rate to be stale about.
-      return { ...stamped, amountHome: round2(transaction.amount), exchangeRate: 1, rateSource: 'api' };
-    }
-
-    if (!rates) return stamped;
-
-    // One unit through the same path gives the rate, which is worth keeping
-    // alongside the figure so it can be explained later.
-    const rate = convertAmount(1, transaction.currency, home, rates);
-    if (!Number.isFinite(rate)) return stamped;
-
-    return {
-      ...stamped,
-      amountHome: round2(transaction.amount * rate),
-      exchangeRate: rate,
-      rateSource: source,
-    };
-  });
+  await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, () => worker()));
+  return result;
 }
