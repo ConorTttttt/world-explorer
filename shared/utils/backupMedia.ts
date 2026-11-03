@@ -107,6 +107,7 @@ export async function embedBackupMedia(
       }
       trips.push({
         ...fields, places,
+        heroMode: includePhotos && coverPhotoUri ? trip.heroMode : (trip.heroMode === 'photo' ? 'map' : trip.heroMode),
         ...(includePhotos && coverPhotoUri ? { coverPhotoUri: await embed(coverPhotoUri) } : {}),
       });
     }
