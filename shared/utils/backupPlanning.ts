@@ -141,6 +141,27 @@ function mergeContact(current: Person, incoming: Person): Person {
   return { ...current, ...fields, id: current.id, createdAt: current.createdAt };
 }
 
+function mergeTrip(current: Trip, incoming: Trip): Trip {
+  // A metadata-only backup must not erase photos already on this device.
+  // Match stops by place and arrival, not just array index (stops can move).
+  const places = incoming.places.map((place, i) => {
+    const previous = current.places.find(p =>
+      p.type === place.type && p.countryCode === place.countryCode &&
+      p.label === place.label && p.date === place.date
+    ) ?? current.places[i];
+    return {
+      ...previous, ...place,
+      photos: place.photos?.length ? place.photos : (previous?.photos ?? []),
+    };
+  });
+  return {
+    ...current, ...incoming,
+    id: current.id, createdAt: current.createdAt,
+    coverPhotoUri: incoming.coverPhotoUri || current.coverPhotoUri,
+    places,
+  };
+}
+
 function mergeDocument(current: VaultDocument, incoming: VaultDocument): VaultDocument {
   // Keep existing attachments when the backup omitted photographs.
   const files = [...current.files];
@@ -269,7 +290,7 @@ export function planRestore(
         personIds: p.personIds?.map(id => personIdMap[id] ?? id),
       })),
     }));
-    const r = joinRecords(current.trips ?? [], incoming, mode, t => t.id, tripIdentity);
+    const r = joinRecords(current.trips ?? [], incoming, mode, t => t.id, tripIdentity, mergeTrip);
     sections.trips = r.values; counts.trips = r.counts;
     Object.assign(tripIdMap, r.ids);
   }
