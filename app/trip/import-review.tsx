@@ -147,6 +147,13 @@ export default function ImportReviewScreen() {
       amountHome: t.homeCurrency === targetCurrency ? t.amountHome : null,
       homeCurrency: targetCurrency,
       exchangeRate: t.homeCurrency === targetCurrency ? t.exchangeRate : null,
+      // Keep Wise's actual charged amount separately so changing this trip's
+      // reporting currency cannot erase the original bank-conversion figure.
+      ...(t.rateSource === 'file' ? {
+        bankAmountHome: t.amountHome,
+        bankHomeCurrency: t.homeCurrency,
+        bankExchangeRate: t.exchangeRate,
+      } : {}),
       category: t.suggestedCategory,
       notes: t.description,
       date: t.date,
