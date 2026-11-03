@@ -67,6 +67,21 @@ export function useExpenseConversion(
         expense.id, target, expense.currency, expense.date, String(expense.amount),
       ].join('|');
 
+      // A bank-provided charged amount is more accurate than an ECB reference
+      // rate. Restore it when switching back to the bank's original currency.
+      if (expense.bankHomeCurrency?.toUpperCase() === target &&
+          expense.bankAmountHome !== null &&
+          expense.bankAmountHome !== undefined &&
+          expense.bankExchangeRate !== null &&
+          expense.bankExchangeRate !== undefined) {
+        direct.set(expense.id, {
+          amountHome: expense.bankAmountHome,
+          rate: expense.bankExchangeRate,
+          original: expense,
+        });
+        return;
+      }
+
       if (expense.currency.toUpperCase() === target) {
         direct.set(expense.id, {
           amountHome: round2(expense.amount), rate: 1, original: expense,
