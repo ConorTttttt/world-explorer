@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TripExpense } from '../shared/types';
 import { convertAmount, getRatesForDate } from '../shared/utils/currency';
-import { needsExpenseConversion } from '../shared/utils/expenseCurrency';
+import { actualBankConversion, needsExpenseConversion } from '../shared/utils/expenseCurrency';
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -69,14 +69,11 @@ export function useExpenseConversion(
 
       // A bank-provided charged amount is more accurate than an ECB reference
       // rate. Restore it when switching back to the bank's original currency.
-      if (expense.bankHomeCurrency?.toUpperCase() === target &&
-          expense.bankAmountHome !== null &&
-          expense.bankAmountHome !== undefined &&
-          expense.bankExchangeRate !== null &&
-          expense.bankExchangeRate !== undefined) {
+      const actual = actualBankConversion(expense, target);
+      if (actual) {
         direct.set(expense.id, {
-          amountHome: expense.bankAmountHome,
-          rate: expense.bankExchangeRate,
+          amountHome: actual.amountHome,
+          rate: actual.exchangeRate,
           original: expense,
         });
         return;
