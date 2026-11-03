@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { ParsedTransaction, TripExpense } from '../types';
 import {
-  detectFileSource, parseMonzoCSV, parseRevolutCSV, parseRevolutExcel, parseWiseCSV,
+  detectFileSource, flagRepeatedStatementRows, parseMonzoCSV, parseRevolutCSV, parseRevolutExcel, parseWiseCSV,
 } from './bankImport';
 import { convertTransactions } from './currency';
 
@@ -92,7 +92,7 @@ export async function pickAndParseStatement(
         status: 'parsed',
         source: 'revolut',
         transactions: await convertTransactions(
-          parseRevolutExcel(bytes, tripStartDate, tripEndDate, existingExpenses),
+          flagRepeatedStatementRows(parseRevolutExcel(bytes, tripStartDate, tripEndDate, existingExpenses)),
           homeCurrency
         ),
       };
@@ -128,7 +128,7 @@ export async function pickAndParseStatement(
     return {
       status: 'parsed',
       source: bank,
-      transactions: await convertTransactions(parsed, homeCurrency),
+      transactions: await convertTransactions(flagRepeatedStatementRows(parsed), homeCurrency),
     };
   } catch {
     // Unreadable file, a picker that returned something unusable, or a
