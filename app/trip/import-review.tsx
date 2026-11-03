@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
@@ -10,9 +10,10 @@ import { ImportTransactionRow } from '../../components/trip/ImportTransactionRow
 import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { useExpenses, useUserSettings } from '../../hooks/useExpenses';
 import { useTheme } from '../../hooks/useTheme';
-import { ExpenseCategory, ParsedTransaction, TripExpense } from '../../shared/types';
+import { useStorage } from '../../hooks/useStorage';
+import { ExpenseCategory, ParsedTransaction, Trip, TripExpense } from '../../shared/types';
 import { IMPORT_TEMP_KEY } from '../../shared/utils/bankImportFile';
-import { getRatesWithCache } from '../../shared/utils/currency';
+import { reportingCurrencyForTrip } from '../../shared/utils/expenseCurrency';
 import { ColorTokens, fonts, radius, spacing } from '../../theme';
 
 /**
@@ -31,6 +32,10 @@ export default function ImportReviewScreen() {
 
   const [expenses, setExpenses] = useExpenses(tripId ?? '');
   const [settings] = useUserSettings();
+  const [trips] = useStorage<Trip[]>('we_trips', []);
+  const trip = trips.find(t => t.id === tripId);
+  const targetCurrency = reportingCurrencyForTrip(trip ?? {}, settings.homeCurrency);
+  const importingRef = useRef(false);
 
   const [transactions, setTransactions] = useState<ParsedTransaction[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -92,7 +97,7 @@ export default function ImportReviewScreen() {
 
   const selectAllExpenses = useCallback(() => {
     setTransactions(prev =>
-      prev.map(t => (t.isExcludedType ? t : { ...t, shouldImport: true }))
+      prev.map(t => ({ ...t, shouldImport: !t.isExcludedType && !t.isDuplicate }))
     );
   }, []);
 
@@ -100,10 +105,10 @@ export default function ImportReviewScreen() {
     setTransactions(prev => prev.map(t => ({ ...t, shouldImport: false })));
   }, []);
 
-  /** Undoes any excluded rows the user (or a bulk select) had ticked back on. */
-  const deselectExcluded = useCallback(() => {
+  /** Explicitly skip previously imported, repeated and excluded rows. */
+  const deselectFlagged = useCallback(() => {
     setTransactions(prev =>
-      prev.map(t => (t.isExcludedType ? { ...t, shouldImport: false } : t))
+      prev.map(t => (t.isExcludedType || t.isDuplicate ? { ...t, shouldImport: false } : t))
     );
   }, []);
 
@@ -127,7 +132,8 @@ export default function ImportReviewScreen() {
 
   const handleImport = useCallback(() => {
     const selected = transactions.filter(t => t.shouldImport);
-    if (selected.length === 0 || !tripId) return;
+    if (selected.length === 0 || !tripId || importingRef.current) return;
+    importingRef.current = true;
 
     const now = new Date().toISOString();
     const imported: TripExpense[] = selected.map(t => ({
@@ -135,13 +141,12 @@ export default function ImportReviewScreen() {
       tripId,
       amount: t.amount,
       currency: t.currency,
-      // Already converted on the way in, at the file's own rate for Wise and
-      // today's for everything else. Still null where no rate could be found —
-      // every total skips nulls, and useExpenseConversion picks those rows up
-      // afterwards at the rate of the day each one actually happened.
-      amountHome: t.amountHome,
-      homeCurrency: t.homeCurrency || settings.homeCurrency,
-      exchangeRate: t.exchangeRate,
+      // The review is based on transaction-date rates. If this trip's budget
+      // currency changed since the file was selected, defer revaluation instead
+      // of saving a value denominated in the wrong currency.
+      amountHome: t.homeCurrency === targetCurrency ? t.amountHome : null,
+      homeCurrency: targetCurrency,
+      exchangeRate: t.homeCurrency === targetCurrency ? t.exchangeRate : null,
       category: t.suggestedCategory,
       notes: t.description,
       date: t.date,
@@ -156,14 +161,6 @@ export default function ImportReviewScreen() {
 
     const pending = imported.filter(e => e.amountHome === null).length;
 
-    if (pending > 0) {
-      // Fire and forget: warms the cache so the expenses tab's own conversion
-      // pass doesn't have to wait on the network when it picks these up.
-      getRatesWithCache(settings.homeCurrency).catch(() => {
-        // Offline is fine — the cache just stays cold.
-      });
-    }
-
     const convertedCount = imported.length - pending;
 
     Alert.alert(
@@ -175,7 +172,7 @@ export default function ImportReviewScreen() {
           : ''),
       [{ text: 'OK', onPress: () => router.back() }]
     );
-  }, [clearTemp, router, setExpenses, settings.homeCurrency, transactions, tripId]);
+  }, [clearTemp, router, setExpenses, targetCurrency, transactions, tripId]);
 
   const sourceLabel =
     source === 'monzo' ? 'Monzo' : source === 'wise' ? 'Wise' : 'Revolut';
@@ -247,7 +244,7 @@ export default function ImportReviewScreen() {
               <Text style={styles.bannerText}>
                 ⚠️ {counts.duplicates}{' '}
                 {counts.duplicates === 1 ? 'transaction may already be' : 'transactions may already be'}{' '}
-                logged. Review duplicates before importing.
+                logged. Potential duplicates are skipped unless you explicitly select them.
               </Text>
             </View>
           )}
@@ -259,7 +256,7 @@ export default function ImportReviewScreen() {
               accessibilityRole="button"
               hitSlop={6}
             >
-              <Text style={styles.bulkText}>Select all expenses</Text>
+              <Text style={styles.bulkText}>Select non-duplicates</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={deselectAll}
@@ -270,12 +267,12 @@ export default function ImportReviewScreen() {
               <Text style={styles.bulkText}>Deselect all</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={deselectExcluded}
+              onPress={deselectFlagged}
               activeOpacity={0.7}
               accessibilityRole="button"
               hitSlop={6}
             >
-              <Text style={styles.bulkText}>Deselect excluded</Text>
+              <Text style={styles.bulkText}>Skip flagged</Text>
             </TouchableOpacity>
           </View>
         </View>
