@@ -188,20 +188,20 @@ export function ExpenseSheet({ expense, trip, people, onClose }: ExpenseSheetPro
       expense.amount === parsed && expense.currency === currency &&
       expense.date === date;
     const hasBankRate = sameBankPayment &&
-      expense.bankHomeCurrency?.toUpperCase() === homeCurrency &&
-      expense.bankAmountHome !== null &&
-      expense.bankAmountHome !== undefined;
+      expense?.bankHomeCurrency?.toUpperCase() === homeCurrency &&
+      expense?.bankAmountHome !== null &&
+      expense?.bankAmountHome !== undefined;
 
     const fields = {
       amount: parsed,
       currency,
-      amountHome: hasBankRate ? expense.bankAmountHome! :
+      amountHome: hasBankRate ? (expense?.bankAmountHome ?? null) :
         rate !== null ? round2(parsed * rate) : null,
       homeCurrency,
-      exchangeRate: hasBankRate ? expense.bankExchangeRate ?? rate : rate,
-      bankAmountHome: sameBankPayment ? expense.bankAmountHome : undefined,
-      bankHomeCurrency: sameBankPayment ? expense.bankHomeCurrency : undefined,
-      bankExchangeRate: sameBankPayment ? expense.bankExchangeRate : undefined,
+      exchangeRate: hasBankRate ? (expense?.bankExchangeRate ?? rate) : rate,
+      bankAmountHome: sameBankPayment ? expense?.bankAmountHome : undefined,
+      bankHomeCurrency: sameBankPayment ? expense?.bankHomeCurrency : undefined,
+      bankExchangeRate: sameBankPayment ? expense?.bankExchangeRate : undefined,
       category,
       notes: notes.trim(),
       date,
