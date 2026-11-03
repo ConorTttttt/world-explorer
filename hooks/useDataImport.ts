@@ -25,7 +25,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 function withId(v: unknown): v is Record<string, unknown> {
   return isRecord(v) && typeof v.id === 'string' && v.id.length > 0 &&
     v.id.length <= 256 && !['__proto__', 'prototype', 'constructor'].includes(v.id) &&
-    !v.id.includes('/') && !v.id.includes('\\\\') && !/[\\x00-\\x1f]/.test(v.id);
+    !v.id.includes('/') && !v.id.includes('\\') && !/[\x00-\x1f]/.test(v.id);
 }
 function typedList(v: unknown, required: string[]): boolean {
   return Array.isArray(v) && v.every(row =>
