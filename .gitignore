@@ -12,3 +12,5 @@ scripts/countryInfo.txt
 
 expo-env.d.ts
 # @end expo-cli
+# Local agent config (machine-specific paths)
+.claude/
