@@ -143,6 +143,18 @@ const transaction = (overrides = {}) => ({
     assert.equal(base, 'GBP');
   });
 
+  await test('exact bank charged rates survive a round trip through currencies', () => {
+    const paid = expense({
+      bankAmountHome: 18.42,
+      bankHomeCurrency: 'GBP',
+      bankExchangeRate: 0.921,
+    });
+    const actual = expenseCurrency.actualBankConversion(paid, 'GBP');
+    assert.deepEqual(actual, { amountHome: 18.42, exchangeRate: 0.921 });
+    assert.equal(expenseCurrency.actualBankConversion(paid, 'USD'), null);
+    assert.equal(expenseCurrency.actualBankConversion(expense(), 'GBP'), null);
+  });
+
   await test('old-currency amounts are not displayed under new currency labels', () => {
     const current = expense();
     const [shown] = expenseCurrency.expensesForCurrency([current], 'EUR');
