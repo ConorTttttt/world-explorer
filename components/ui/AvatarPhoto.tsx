@@ -6,16 +6,18 @@ import { pickRawPhoto, deletePhoto, persistPhoto } from '../../shared/utils/phot
 import { useTheme } from '../../hooks/useTheme';
 import { ColorTokens } from '../../theme';
 import { ImageCropSheet } from './ImageCropSheet';
+import { TravelAvatar, isTravelAvatarId } from './TravelAvatar';
 
 interface AvatarPhotoProps {
   photoUri?: string;
   emoji: string;
+  avatarId?: string;
   size?: number;
   onChange: (uri: string | undefined) => void;
 }
 
-/** Circular photo picker used for a contact's avatar. Falls back to the emoji when no photo is set. */
-export function AvatarPhoto({ photoUri, emoji, size = 64, onChange }: AvatarPhotoProps) {
+/** Circular photo picker; a saved photo wins over illustration or emoji. */
+export function AvatarPhoto({ photoUri, emoji, avatarId, size = 64, onChange }: AvatarPhotoProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [loading, setLoading] = useState(false);
@@ -70,6 +72,8 @@ export function AvatarPhoto({ photoUri, emoji, size = 64, onChange }: AvatarPhot
           <ActivityIndicator size="small" color={colors.contacts} />
         ) : photoUri ? (
           <Image source={{ uri: photoUri }} style={[styles.image, { borderRadius: size / 2 }]} />
+        ) : isTravelAvatarId(avatarId) ? (
+          <TravelAvatar variant={avatarId} size={size} />
         ) : (
           <Text style={{ fontSize: size * 0.42 }}>{emoji}</Text>
         )}
