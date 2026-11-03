@@ -11,6 +11,23 @@ export function reportingCurrencyForTrip(
   return (trip.budgetCurrency || defaultCurrency || 'GBP').toUpperCase();
 }
 
+/**
+ * A real bank charge takes precedence when reporting in that bank's balance
+ * currency. Unlike an ECB estimate, this amount includes any bank fees or
+ * spread already reflected in the exported charge.
+ */
+export function actualBankConversion(
+  expense: TripExpense,
+  currency: string
+): { amountHome: number; exchangeRate: number } | null {
+  if (expense.bankHomeCurrency?.toUpperCase() !== currency.toUpperCase() ||
+      typeof expense.bankAmountHome !== 'number' ||
+      !Number.isFinite(expense.bankAmountHome) ||
+      typeof expense.bankExchangeRate !== 'number' ||
+      !Number.isFinite(expense.bankExchangeRate)) return null;
+  return { amountHome: expense.bankAmountHome, exchangeRate: expense.bankExchangeRate };
+}
+
 export function needsExpenseConversion(expense: TripExpense, targetCurrency: string): boolean {
   return expense.amountHome === null ||
     expense.homeCurrency.toUpperCase() !== targetCurrency.toUpperCase();
