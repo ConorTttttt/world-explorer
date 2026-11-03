@@ -185,6 +185,15 @@ export interface TripExpense {
   homeCurrency: string;
   /** Rate used for the conversion, kept so the figure can be explained later. */
   exchangeRate: number | null;
+  /**
+   * Wise sometimes reports the exact amount charged to another currency
+   * balance. Keep that original bank figure independently from the displayed
+   * reporting currency, so changing a trip's budget currency and changing it
+   * back never replaces the bank's actual charge with an ECB estimate.
+   */
+  bankAmountHome?: number | null;
+  bankHomeCurrency?: string;
+  bankExchangeRate?: number | null;
   category: ExpenseCategory;
   notes: string;
   date: string; // yyyy-mm-dd
