@@ -301,7 +301,7 @@ export function planRestore(
   if (allowed('packing')) {
     const old: PackingBackup = current.packing ?? { sublists: [], presets: [], lists: [] };
     const input = backup.sections.packing!;
-    const sub = joinRecords(old.sublists, input.sublists, mode, x => x.id);
+    const sub = joinRecords(old.sublists, input.sublists, mode, x => x.id, x => clean(x.name));
     const presets = joinRecords(old.presets, input.presets.map(p => ({
       ...p, subListIds: p.subListIds.map(id => sub.ids[id] ?? id),
     })), mode, x => x.id);
