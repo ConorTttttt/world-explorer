@@ -81,7 +81,7 @@ export function DataSheet({ onClose }: DataSheetProps) {
       await file.write(JSON.stringify(backup));
 
       if (!(await Sharing.isAvailableAsync())) {
-        setStatus('The backup was prepared, but this device cannot open a share sheet.');
+        setStatus('This device cannot open a share sheet. No backup was saved.');
         return;
       }
 
